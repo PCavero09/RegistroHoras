@@ -1,4 +1,9 @@
-import { evaluateDay, evaluateMonthPayroll, evaluateWeek } from '../../domain/calculator.js';
+import {
+  evaluateDay,
+  evaluateMonthPayroll,
+  evaluateWeek,
+  getExpectedDailyMin
+} from '../../domain/calculator.js';
 import {
   formatMinToClock,
   formatMinToHHMM,
@@ -30,10 +35,10 @@ export function renderTodayView(payload, nowLima, actions) {
     nowLima
   );
 
-  // Hero status (sin contador de segundos; enfocado en Entrada / Salida y balance)
+  const expectedDayMin = getExpectedDailyMin(payload.settings);
   let heroTitle = 'Sin marca';
   let heroClass = '';
-  let heroSub = `Jornada ${formatMinToHHMM(payload.settings.dailyPresenceMin)}h · Refrigerio ${payload.settings.defaultLunchMin}m`;
+  let heroSub = `Jornada ${formatMinToHHMM(expectedDayMin)} h`;
 
   const checkInText =
     todayEval.checkInMin !== null ? formatMinToClock(todayEval.checkInMin) : '--:--';
@@ -45,9 +50,7 @@ export function renderTodayView(payload, nowLima, actions) {
   if (todayEval.isActiveShift) {
     heroTitle = 'En turno';
     heroClass = 'active-shift';
-    heroSub = todayEval.isOnLunch
-      ? `Refrigerio en curso · Salida meta ${targetExitText ?? '--:--'}`
-      : `Salida meta ${targetExitText ?? '--:--'} (${formatMinToHHMM(todayEval.presenceMin)} transcurridas)`;
+    heroSub = `Salida meta ${targetExitText ?? '--:--'} (${formatMinToHHMM(todayEval.workedMin)} transcurridas)`;
   } else if (todayEval.hasEntry && todayEval.isComplete) {
     if (todayEval.status === 'vacation') {
       heroTitle = 'Vacaciones';
@@ -62,7 +65,7 @@ export function renderTodayView(payload, nowLima, actions) {
     } else {
       heroTitle = formatMinToHHMM(todayEval.deltaMin, true);
       heroClass = todayEval.deltaMin >= 0 ? 'positive' : 'negative';
-      heroSub = `${formatMinToHHMM(todayEval.netWorkMin)} netas · Ref. ${todayEval.lunchMin}m`;
+      heroSub = `${formatMinToHHMM(todayEval.workedMin)} trabajadas`;
     }
   } else if (todayEval.status === 'holiday') {
     heroTitle = 'Feriado';
@@ -83,11 +86,11 @@ export function renderTodayView(payload, nowLima, actions) {
   const fillPct = Math.min(100, (progressPct / 115) * 100);
   const targetLeftPct = (100 / 115) * 100;
   const fillTone =
-    todayEval.isActiveShift && todayEval.presenceMin >= payload.settings.dailyPresenceMin
+    todayEval.isActiveShift && todayEval.workedMin >= expectedDayMin
       ? 'green'
       : todayEval.isActiveShift
         ? 'blue'
-        : todayEval.deltaMin >= 0 && todayEval.isComplete && todayEval.presenceMin > 0
+        : todayEval.deltaMin >= 0 && todayEval.isComplete && todayEval.workedMin > 0
           ? 'green'
           : todayEval.deltaMin < 0
             ? 'orange'
@@ -104,11 +107,11 @@ export function renderTodayView(payload, nowLima, actions) {
         <div class="btn-row">
           <button type="button" class="btn-secondary" id="btn-manual-today">
             ${icon('edit', 16)}
-            <span>Digitar hora</span>
+            <span>Digitar horas</span>
           </button>
-          <button type="button" class="btn-secondary" id="btn-lunch-toggle">
-            ${icon(todayEval.isOnLunch ? 'play' : 'pause', 16)}
-            <span>${todayEval.isOnLunch ? 'Reanudar' : 'Pausar ref.'}</span>
+          <button type="button" class="btn-secondary" id="btn-leave-today">
+            ${icon('calendar', 16)}
+            <span>Licencia</span>
           </button>
         </div>
       </div>
@@ -118,7 +121,7 @@ export function renderTodayView(payload, nowLima, actions) {
       <div class="action-stack">
         <button type="button" class="btn-primary" id="btn-manual-today">
           ${icon('edit', 18)}
-          <span>Editar marcas de hoy</span>
+          <span>Editar marcas</span>
         </button>
         ${
           todayEval.checkOutMin !== null
@@ -127,9 +130,9 @@ export function renderTodayView(payload, nowLima, actions) {
                   ${icon('clock', 16)}
                   <span>Salida −15m</span>
                 </button>
-                <button type="button" class="btn-secondary" id="btn-compensate-today">
+                <button type="button" class="btn-secondary" id="btn-leave-today">
                   ${icon('calendar', 16)}
-                  <span>Ausencia / Lic.</span>
+                  <span>Licencia</span>
                 </button>
                </div>`
             : ''
@@ -148,9 +151,9 @@ export function renderTodayView(payload, nowLima, actions) {
             ${icon('edit', 16)}
             <span>Digitar horas</span>
           </button>
-          <button type="button" class="btn-secondary" id="btn-compensate-today">
+          <button type="button" class="btn-secondary" id="btn-leave-today">
             ${icon('calendar', 16)}
-            <span>Ausencia / Lic.</span>
+            <span>Licencia</span>
           </button>
         </div>
       </div>
@@ -182,8 +185,8 @@ export function renderTodayView(payload, nowLima, actions) {
 
     <div class="bullet-block" style="margin-top:2px">
       <div class="bullet-meta">
-        <span class="bullet-label">Jornada ${formatMinToHHMM(payload.settings.dailyPresenceMin)}h</span>
-        <span class="bullet-nums" id="hero-today-progress">${formatMinToHHMM(todayEval.presenceMin)} · ${Math.round(todayEval.activeProgressPct)}%</span>
+        <span class="bullet-label">Jornada ${formatMinToHHMM(expectedDayMin)}h</span>
+        <span class="bullet-nums" id="hero-today-progress">${formatMinToHHMM(todayEval.workedMin)} · ${Math.round(todayEval.activeProgressPct)}%</span>
       </div>
       <div class="bullet-track" aria-hidden="true">
         <div class="bullet-safe-zone" style="width:${targetLeftPct}%"></div>
@@ -196,11 +199,8 @@ export function renderTodayView(payload, nowLima, actions) {
   `;
   wrap.appendChild(heroCard);
 
-  // Compact Status Strip (240h/30d + Semana)
   const deficitAlert = monthProj.monthBalanceMin < 0;
-  const weekTargetNet =
-    payload.settings.workDays.length *
-    (payload.settings.dailyPresenceMin - payload.settings.defaultLunchMin);
+  const weekTarget = payload.settings.workDays.length * expectedDayMin;
 
   const summaryCard = document.createElement('section');
   summaryCard.className = 'card card-compact';
@@ -217,7 +217,7 @@ export function renderTodayView(payload, nowLima, actions) {
       </div>
       <div class="stat-tile">
         <span class="eyebrow">Semana actual</span>
-        <span class="stat-tile-val" style="font-size:1.12rem">${formatMinToHHMM(weekSummary.netWorkMin)} / ${formatMinToHHMM(weekTargetNet)}</span>
+        <span class="stat-tile-val" style="font-size:1.12rem">${formatMinToHHMM(weekSummary.workedMin)} / ${formatMinToHHMM(weekTarget)}</span>
         <span class="ios-row-sub">${formatMinToHHMM(weekSummary.deltaMin, true)} · ${
           weekSummary.workedDaysCount === 1 ? '1 día' : `${weekSummary.workedDaysCount} días`
         }</span>
@@ -226,7 +226,6 @@ export function renderTodayView(payload, nowLima, actions) {
   `;
   wrap.appendChild(summaryCard);
 
-  // Marcas Recientes (Historial visible directamente en Hoy)
   const recentEntries = Object.values(payload.entries)
     .filter((e) => !e.deleted)
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -249,7 +248,7 @@ export function renderTodayView(payload, nowLima, actions) {
         <span class="ios-row-sub">Aún no tienes marcas registradas</span>
         <button type="button" class="btn-chip" id="btn-add-past-day" style="margin-top:6px">
           ${icon('plus', 15)}
-          <span>Registrar día pasado</span>
+          <span>Agregar marca</span>
         </button>
       </div>
     `
@@ -260,7 +259,7 @@ export function renderTodayView(payload, nowLima, actions) {
             const ev = evaluateDay(entry.date, entry, payload.settings, nowLima);
             const range =
               ev.checkInMin !== null && ev.checkOutMin !== null
-                ? `${formatMinToClock(ev.checkInMin)} → ${formatMinToClock(ev.checkOutMin)} · ${formatMinToHHMM(ev.netWorkMin)} netas`
+                ? `${formatMinToClock(ev.checkInMin)} → ${formatMinToClock(ev.checkOutMin)} · ${formatMinToHHMM(ev.workedMin)}`
                 : ev.isActiveShift
                   ? `Entrada ${formatMinToClock(ev.checkInMin ?? 0)} · Salida pendiente`
                   : STATUS_NAMES[ev.status];
@@ -297,18 +296,14 @@ export function renderTodayView(payload, nowLima, actions) {
   `;
   wrap.appendChild(recentSection);
 
-  // Event wiring
   heroCard.querySelector('#tile-in')?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
   heroCard.querySelector('#tile-out')?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
   heroCard.querySelector('#btn-clock-in')?.addEventListener('click', actions.onClockInNow);
   heroCard.querySelector('#btn-clock-out')?.addEventListener('click', actions.onClockOutNow);
-  heroCard.querySelector('#btn-lunch-toggle')?.addEventListener('click', actions.onToggleLunchPause);
   heroCard
     .querySelector('#btn-manual-today')
     ?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
-  heroCard
-    .querySelector('#btn-compensate-today')
-    ?.addEventListener('click', actions.onQuickCompensateToday);
+  heroCard.querySelector('#btn-leave-today')?.addEventListener('click', actions.onOpenLeaveSheet);
   heroCard
     .querySelector('#btn-minus-15')
     ?.addEventListener('click', actions.onAdjustClockOutMinus15);

@@ -21,19 +21,18 @@ export function getDefaultStatusForDate(dateKey, settings) {
   return settings.workDays.includes(dow) ? 'workday' : 'weekend';
 }
 
-export function getExpectedNetDailyMin(settings) {
-  return Math.max(0, settings.dailyPresenceMin - settings.defaultLunchMin);
+export function getExpectedDailyMin(settings) {
+  return Math.max(60, settings.dailyPresenceMin);
 }
 
 export function evaluateDay(dateKey, entry, settings, nowLima) {
   const activeEntry = entry && !entry.deleted ? entry : undefined;
   const holidayName = getPeruHolidayName(dateKey);
   const status = activeEntry?.status ?? getDefaultStatusForDate(dateKey, settings);
-  const expectedNetStandard = getExpectedNetDailyMin(settings);
+  const expectedStandard = getExpectedDailyMin(settings);
 
   const isWorkday = status === 'workday';
-  const expectedNetMin = isWorkday || status === 'compensated' ? expectedNetStandard : 0;
-  const expectedPresenceMin = isWorkday ? settings.dailyPresenceMin : 0;
+  const expectedMin = isWorkday || status === 'compensated' ? expectedStandard : 0;
 
   if (!activeEntry) {
     return {
@@ -43,18 +42,12 @@ export function evaluateDay(dateKey, entry, settings, nowLima) {
       hasEntry: false,
       isComplete: false,
       isActiveShift: false,
-      isOnLunch: false,
       checkInMin: null,
       checkOutMin: null,
-      lunchMin: settings.defaultLunchMin,
-      liveLunchMin: 0,
-      presenceMin: 0,
-      netWorkMin: 0,
-      expectedPresenceMin,
-      expectedNetMin: isWorkday ? expectedNetStandard : 0,
+      workedMin: 0,
+      expectedMin: isWorkday ? expectedStandard : 0,
       deltaMin: 0,
       targetExitMin: null,
-      activeElapsedSec: 0,
       activeProgressPct: 0
     };
   }
@@ -66,24 +59,10 @@ export function evaluateDay(dateKey, entry, settings, nowLima) {
       const checkIn = activeEntry.checkInMin;
       const isToday = dateKey === nowLima.dateKey;
       const currentMin = isToday ? Math.max(checkIn, nowLima.minutes) : checkIn;
-      const currentSec = isToday
-        ? Math.max(checkIn * 60, nowLima.totalSeconds)
-        : checkIn * 60;
-      const isOnLunch = activeEntry.lunchStartMin != null;
-      const liveLunchMin = isOnLunch
-        ? Math.max(0, currentMin - (activeEntry.lunchStartMin ?? currentMin))
-        : 0;
-      const effectiveLunchForTarget = isOnLunch
-        ? Math.max(activeEntry.lunchMin + liveLunchMin, settings.defaultLunchMin)
-        : Math.max(activeEntry.lunchMin, settings.defaultLunchMin);
-      const lunchExtraOffset = effectiveLunchForTarget - settings.defaultLunchMin;
-      const targetExitMin = checkIn + settings.dailyPresenceMin + lunchExtraOffset;
-      const presenceNowMin = Math.max(0, currentMin - checkIn);
-      const activeElapsedSec = Math.max(0, currentSec - checkIn * 60);
+      const workedNowMin = Math.max(0, currentMin - checkIn);
+      const targetExitMin = checkIn + expectedStandard;
       const activeProgressPct =
-        settings.dailyPresenceMin > 0
-          ? Math.round((presenceNowMin / settings.dailyPresenceMin) * 1000) / 10
-          : 0;
+        expectedStandard > 0 ? Math.round((workedNowMin / expectedStandard) * 1000) / 10 : 0;
 
       return {
         date: dateKey,
@@ -92,26 +71,17 @@ export function evaluateDay(dateKey, entry, settings, nowLima) {
         hasEntry: true,
         isComplete: false,
         isActiveShift: true,
-        isOnLunch,
         checkInMin: checkIn,
         checkOutMin: null,
-        lunchMin: activeEntry.lunchMin,
-        liveLunchMin,
-        presenceMin: presenceNowMin,
-        netWorkMin: Math.max(
-          0,
-          presenceNowMin - (isOnLunch ? activeEntry.lunchMin + liveLunchMin : activeEntry.lunchMin)
-        ),
-        expectedPresenceMin,
-        expectedNetMin,
+        workedMin: workedNowMin,
+        expectedMin,
         deltaMin: 0,
         targetExitMin,
-        activeElapsedSec,
         activeProgressPct
       };
     }
 
-    const deltaMin = status === 'compensated' ? -expectedNetStandard : 0;
+    const deltaMin = status === 'compensated' ? -expectedStandard : 0;
 
     return {
       date: dateKey,
@@ -120,18 +90,12 @@ export function evaluateDay(dateKey, entry, settings, nowLima) {
       hasEntry: true,
       isComplete: true,
       isActiveShift: false,
-      isOnLunch: false,
       checkInMin: null,
       checkOutMin: null,
-      lunchMin: activeEntry.lunchMin,
-      liveLunchMin: 0,
-      presenceMin: 0,
-      netWorkMin: 0,
-      expectedPresenceMin,
-      expectedNetMin,
+      workedMin: 0,
+      expectedMin,
       deltaMin,
       targetExitMin: null,
-      activeElapsedSec: 0,
       activeProgressPct: 0
     };
   }
@@ -140,20 +104,18 @@ export function evaluateDay(dateKey, entry, settings, nowLima) {
     activeEntry.checkOutMin < activeEntry.checkInMin
       ? activeEntry.checkOutMin + 1440
       : activeEntry.checkOutMin;
-  const presenceMin = Math.max(0, rawOut - activeEntry.checkInMin);
-  const netWorkMin = Math.max(0, presenceMin - activeEntry.lunchMin);
+  const workedMin = Math.max(0, rawOut - activeEntry.checkInMin);
 
   let deltaMin = 0;
   if (status === 'workday' || status === 'compensated') {
-    deltaMin = netWorkMin - expectedNetStandard;
+    deltaMin = workedMin - expectedStandard;
   } else if (status === 'holiday' || status === 'weekend') {
-    deltaMin = netWorkMin;
+    deltaMin = workedMin;
   } else {
     deltaMin = 0;
   }
 
-  const lunchExtra = Math.max(0, activeEntry.lunchMin - settings.defaultLunchMin);
-  const targetExitMin = activeEntry.checkInMin + settings.dailyPresenceMin + lunchExtra;
+  const targetExitMin = activeEntry.checkInMin + expectedStandard;
 
   return {
     date: dateKey,
@@ -162,40 +124,30 @@ export function evaluateDay(dateKey, entry, settings, nowLima) {
     hasEntry: true,
     isComplete: true,
     isActiveShift: false,
-    isOnLunch: false,
     checkInMin: activeEntry.checkInMin,
     checkOutMin: rawOut,
-    lunchMin: activeEntry.lunchMin,
-    liveLunchMin: 0,
-    presenceMin,
-    netWorkMin,
-    expectedPresenceMin,
-    expectedNetMin,
+    workedMin,
+    expectedMin,
     deltaMin,
     targetExitMin,
-    activeElapsedSec: presenceMin * 60,
     activeProgressPct:
-      settings.dailyPresenceMin > 0
-        ? Math.round((presenceMin / settings.dailyPresenceMin) * 1000) / 10
-        : 0
+      expectedStandard > 0 ? Math.round((workedMin / expectedStandard) * 1000) / 10 : 0
   };
 }
 
 export function evaluatePeriod(label, startDate, endDate, entries, settings, nowLima) {
   let workedDaysCount = 0;
-  let presenceMin = 0;
-  let netWorkMin = 0;
-  let expectedNetMin = 0;
+  let workedMin = 0;
+  let expectedMin = 0;
   let deltaMin = 0;
 
   let cursor = startDate;
   while (cursor <= endDate) {
     const ev = evaluateDay(cursor, entries[cursor], settings, nowLima);
     if (ev.hasEntry && ev.isComplete) {
-      if (ev.presenceMin > 0) workedDaysCount += 1;
-      presenceMin += ev.presenceMin;
-      netWorkMin += ev.netWorkMin;
-      expectedNetMin += ev.expectedNetMin;
+      if (ev.workedMin > 0) workedDaysCount += 1;
+      workedMin += ev.workedMin;
+      expectedMin += ev.expectedMin;
       deltaMin += ev.deltaMin;
     }
     cursor = addDays(cursor, 1);
@@ -206,9 +158,8 @@ export function evaluatePeriod(label, startDate, endDate, entries, settings, now
     startDate,
     endDate,
     workedDaysCount,
-    presenceMin,
-    netWorkMin,
-    expectedNetMin,
+    workedMin,
+    expectedMin,
     deltaMin
   };
 }
@@ -234,8 +185,7 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
   let medicalLeaveDays = 0;
   let compensatedDays = 0;
   let holidayDays = 0;
-  let presenceMin = 0;
-  let netWorkMin = 0;
+  let workedMin = 0;
   let monthBalanceMin = 0;
   let remainingWorkdays = 0;
   const unloggedPastWorkdays = [];
@@ -256,9 +206,8 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
 
     if (activeEntry) {
       if (ev.isComplete) {
-        if (ev.presenceMin > 0) loggedWorkdays += 1;
-        presenceMin += ev.presenceMin;
-        netWorkMin += ev.netWorkMin;
+        if (ev.workedMin > 0) loggedWorkdays += 1;
+        workedMin += ev.workedMin;
         monthBalanceMin += ev.deltaMin;
       } else if (ev.isActiveShift && dateKey >= nowLima.dateKey && ev.status === 'workday') {
         remainingWorkdays += 1;
@@ -316,8 +265,7 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
     medicalLeaveDays,
     compensatedDays,
     holidayDays,
-    presenceMin,
-    netWorkMin,
+    workedMin,
     monthBalanceMin,
     remainingWorkdays,
     recoveryPerDayMin,
@@ -338,7 +286,7 @@ export function buildPulse14Days(endDateKey, entries, settings, nowLima) {
       date,
       shortLabel: `${formatWeekdayShort(date).slice(0, 1)}${day}`,
       deltaMin: ev.isComplete ? ev.deltaMin : 0,
-      netWorkMin: ev.netWorkMin,
+      workedMin: ev.workedMin,
       hasEntry: ev.hasEntry && ev.isComplete,
       status: ev.status
     });
@@ -357,7 +305,7 @@ export function buildHeatmap28Days(endDateKey, entries, settings, nowLima) {
     if (ev.hasEntry && ev.isComplete) {
       if (ev.deltaMin >= 60) intensity = 3;
       else if (ev.deltaMin >= 15) intensity = 2;
-      else if (ev.deltaMin >= 0 && ev.presenceMin > 0) intensity = 1;
+      else if (ev.deltaMin >= 0 && ev.workedMin > 0) intensity = 1;
       else if (ev.deltaMin <= -60) intensity = -2;
       else if (ev.deltaMin < 0) intensity = -1;
     }
@@ -366,7 +314,7 @@ export function buildHeatmap28Days(endDateKey, entries, settings, nowLima) {
       date,
       dayNumber: day,
       deltaMin: ev.isComplete ? ev.deltaMin : 0,
-      netWorkMin: ev.netWorkMin,
+      workedMin: ev.workedMin,
       hasEntry: ev.hasEntry && ev.isComplete,
       status: ev.status,
       intensity

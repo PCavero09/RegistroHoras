@@ -14,7 +14,6 @@ export function renderSettingsView(payload, creds, syncState, actions) {
   wrap.className = 'main-stage';
 
   const s = payload.settings;
-  const netMin = Math.max(0, s.dailyPresenceMin - s.defaultLunchMin);
   const hasGist = Boolean(creds.token.trim());
   const syncTone = syncState.lastError
     ? 'red'
@@ -38,7 +37,7 @@ export function renderSettingsView(payload, creds, syncState, actions) {
   hero.innerHTML = `
     <span class="eyebrow">Jornada configurada</span>
     <h1 class="hero-value">${formatMinToHHMM(s.dailyPresenceMin)}</h1>
-    <p class="hero-sub">Incluye ${s.defaultLunchMin}m refrigerio · ${formatMinToHHMM(netMin)} netas por día</p>
+    <p class="hero-sub">Meta diaria L–V · ${formatMinToHHMM(s.dailyPresenceMin * s.workDays.length)} semanales</p>
     <div class="pill-row">
       <span class="pill ${syncTone}">${syncLabel}</span>
       <span class="pill">${s.monthlyReset ? 'Reinicio mensual 240h' : 'Arrastre continuo'}</span>
@@ -70,15 +69,9 @@ export function renderSettingsView(payload, creds, syncState, actions) {
       </div>
     </div>
 
-    <div class="stat-pair" style="margin-bottom:12px">
-      <div class="field-group">
-        <label class="field-label" for="set-presence">Presencia diaria (min)</label>
-        <input id="set-presence" class="input-box" type="number" min="240" max="960" step="15" value="${s.dailyPresenceMin}" />
-      </div>
-      <div class="field-group">
-        <label class="field-label" for="set-lunch">Refrigerio (min)</label>
-        <input id="set-lunch" class="input-box" type="number" min="0" max="180" step="5" value="${s.defaultLunchMin}" />
-      </div>
+    <div class="field-group" style="margin-bottom:12px">
+      <label class="field-label" for="set-presence">Jornada diaria (min)</label>
+      <input id="set-presence" class="input-box" type="number" min="240" max="960" step="15" value="${s.dailyPresenceMin}" />
     </div>
 
     <div class="ios-list">
@@ -183,14 +176,6 @@ export function renderSettingsView(payload, creds, syncState, actions) {
     const val = Number(presenceInput.value);
     if (Number.isFinite(val) && val >= 240 && val <= 960) {
       actions.onUpdateSettings({ dailyPresenceMin: Math.round(val) });
-    }
-  });
-
-  const lunchInput = prefsCard.querySelector('#set-lunch');
-  lunchInput?.addEventListener('change', () => {
-    const val = Number(lunchInput.value);
-    if (Number.isFinite(val) && val >= 0 && val <= 180) {
-      actions.onUpdateSettings({ defaultLunchMin: Math.round(val) });
     }
   });
 

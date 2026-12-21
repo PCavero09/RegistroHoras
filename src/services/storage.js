@@ -1,5 +1,5 @@
 import { evaluateDay } from '../domain/calculator.js';
-import { formatMinToClock, formatMinToHHMM, getLimaNow, getMonthKey } from '../domain/timePeru.js';
+import { formatMinToClock, formatMinToHHMM, getMonthKey } from '../domain/timePeru.js';
 
 const STORAGE_KEY = 'registrohoras:v1';
 const THEME_KEY = 'registrohoras:theme';
@@ -8,8 +8,7 @@ const DIRTY_KEY = 'registrohoras:sync_dirty';
 
 export function createDefaultSettings() {
   return {
-    dailyPresenceMin: 600,
-    defaultLunchMin: 60,
+    dailyPresenceMin: 600, // 10:00 h diarias
     workDays: [1, 2, 3, 4, 5],
     monthlyReset: true,
     theme: 'auto',
@@ -56,14 +55,6 @@ function sanitizeEntry(raw) {
     typeof raw.checkOutMin === 'number' && Number.isFinite(raw.checkOutMin)
       ? Math.max(0, Math.min(2879, Math.round(raw.checkOutMin)))
       : null;
-  const lunchMin =
-    typeof raw.lunchMin === 'number' && Number.isFinite(raw.lunchMin)
-      ? Math.max(0, Math.min(240, Math.round(raw.lunchMin)))
-      : 60;
-  const lunchStartMin =
-    typeof raw.lunchStartMin === 'number' && Number.isFinite(raw.lunchStartMin)
-      ? Math.max(0, Math.min(1439, Math.round(raw.lunchStartMin)))
-      : null;
 
   return {
     id: raw.date,
@@ -71,9 +62,6 @@ function sanitizeEntry(raw) {
     status,
     checkInMin,
     checkOutMin,
-    lunchMin,
-    lunchStartMin,
-    note: typeof raw.note === 'string' ? raw.note.slice(0, 120) : undefined,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
     deleted: Boolean(raw.deleted)
   };
@@ -95,10 +83,6 @@ export function sanitizePayload(raw) {
       typeof s.dailyPresenceMin === 'number' && s.dailyPresenceMin >= 60 && s.dailyPresenceMin <= 960
         ? Math.round(s.dailyPresenceMin)
         : defaults.dailyPresenceMin,
-    defaultLunchMin:
-      typeof s.defaultLunchMin === 'number' && s.defaultLunchMin >= 0 && s.defaultLunchMin <= 240
-        ? Math.round(s.defaultLunchMin)
-        : defaults.defaultLunchMin,
     workDays: workDays.length > 0 ? workDays : defaults.workDays,
     monthlyReset: typeof s.monthlyReset === 'boolean' ? s.monthlyReset : true,
     theme,
@@ -185,21 +169,8 @@ export function setSyncDirty(dirty) {
   }
 }
 
-export function buildMonthCsv(monthKey, entries, settings) {
-  const nowLima = getLimaNow();
-  const rows = [
-    [
-      'Fecha',
-      'Estado',
-      'Entrada',
-      'Salida',
-      'Refrigerio (min)',
-      'Presencia',
-      'Neto',
-      'Balance',
-      'Nota'
-    ].join(',')
-  ];
+export function buildMonthCsv(monthKey, entries, settings, nowLima) {
+  const rows = [['Fecha', 'Estado', 'Entrada', 'Salida', 'Trabajado', 'Balance'].join(',')];
 
   const monthEntries = Object.values(entries)
     .filter((e) => !e.deleted && getMonthKey(e.date) === monthKey)
@@ -218,18 +189,14 @@ export function buildMonthCsv(monthKey, entries, settings) {
     const ev = evaluateDay(entry.date, entry, settings, nowLima);
     const checkIn = ev.checkInMin !== null ? formatMinToClock(ev.checkInMin) : '';
     const checkOut = ev.checkOutMin !== null ? formatMinToClock(ev.checkOutMin) : '';
-    const noteClean = (entry.note ?? '').replace(/"/g, '""');
     rows.push(
       [
         entry.date,
         statusLabels[ev.status],
         checkIn,
         checkOut,
-        String(ev.lunchMin),
-        formatMinToHHMM(ev.presenceMin),
-        formatMinToHHMM(ev.netWorkMin),
-        formatMinToHHMM(ev.deltaMin, true),
-        `"${noteClean}"`
+        formatMinToHHMM(ev.workedMin),
+        formatMinToHHMM(ev.deltaMin, true)
       ].join(',')
     );
   }

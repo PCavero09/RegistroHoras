@@ -9,8 +9,7 @@ import { isPeruHoliday } from '../src/domain/peruHolidays.js';
 import { getPayrollDatesForMonth } from '../src/domain/timePeru.js';
 
 const DEFAULT_SETTINGS = {
-  dailyPresenceMin: 600,
-  defaultLunchMin: 60,
+  dailyPresenceMin: 600, // 10:00 h directas (Salida - Entrada)
   workDays: [1, 2, 3, 4, 5],
   monthlyReset: true,
   theme: 'auto',
@@ -35,18 +34,16 @@ function makeEntry(date, checkInMin, checkOutMin, overrides = {}) {
     status: 'workday',
     checkInMin,
     checkOutMin,
-    lunchMin: 60,
     updatedAt: '2026-12-01T00:00:00.000Z',
     ...overrides
   };
 }
 
-describe('Motor de jornada 10h y planilla Perú 240h / 30d', () => {
-  it('calcula delta = 0 en turno exacto 08:20 -> 18:20 con 60m de refrigerio', () => {
+describe('Motor de jornada 10h directas y planilla Perú 240h / 30d', () => {
+  it('calcula delta = 0 en turno exacto 08:20 -> 18:20 (10h directas sin refrigerio)', () => {
     const entry = makeEntry('2026-12-21', 8 * 60 + 20, 18 * 60 + 20);
     const ev = evaluateDay('2026-12-21', entry, DEFAULT_SETTINGS, makeClock('2026-12-21'));
-    assert.equal(ev.presenceMin, 600);
-    assert.equal(ev.netWorkMin, 540);
+    assert.equal(ev.workedMin, 600);
     assert.equal(ev.deltaMin, 0);
   });
 
@@ -65,9 +62,9 @@ describe('Motor de jornada 10h y planilla Perú 240h / 30d', () => {
 
   it('refleja el caso real de boleta Octubre 2026: 3 días Descanso Médico + 43m déficit -> 26.91d / 215.28h', () => {
     const entries = {
-      '2026-10-01': makeEntry('2026-10-01', null, null, { status: 'medical_leave', lunchMin: 0 }),
-      '2026-10-02': makeEntry('2026-10-02', null, null, { status: 'medical_leave', lunchMin: 0 }),
-      '2026-10-05': makeEntry('2026-10-05', null, null, { status: 'medical_leave', lunchMin: 0 }),
+      '2026-10-01': makeEntry('2026-10-01', null, null, { status: 'medical_leave' }),
+      '2026-10-02': makeEntry('2026-10-02', null, null, { status: 'medical_leave' }),
+      '2026-10-05': makeEntry('2026-10-05', null, null, { status: 'medical_leave' }),
       '2026-10-06': makeEntry('2026-10-06', 8 * 60, 17 * 60 + 17)
     };
     const proj = evaluateMonthPayroll('2026-10', entries, DEFAULT_SETTINGS, makeClock('2026-10-31'));
@@ -78,8 +75,8 @@ describe('Motor de jornada 10h y planilla Perú 240h / 30d', () => {
 
   it('refleja el caso real de boleta Noviembre 2026: 2 días Vacaciones + 115m déficit -> 27.76d / 222.08h', () => {
     const entries = {
-      '2026-11-02': makeEntry('2026-11-02', null, null, { status: 'vacation', lunchMin: 0 }),
-      '2026-11-03': makeEntry('2026-11-03', null, null, { status: 'vacation', lunchMin: 0 }),
+      '2026-11-02': makeEntry('2026-11-02', null, null, { status: 'vacation' }),
+      '2026-11-03': makeEntry('2026-11-03', null, null, { status: 'vacation' }),
       '2026-11-04': makeEntry('2026-11-04', 8 * 60, 16 * 60 + 5)
     };
     const proj = evaluateMonthPayroll('2026-11', entries, DEFAULT_SETTINGS, makeClock('2026-11-30'));
@@ -98,21 +95,20 @@ describe('Motor de jornada 10h y planilla Perú 240h / 30d', () => {
     assert.equal(jan27Dates.q2PayDate, '2027-02-05');
   });
 
-  it('suma 100% del tiempo neto trabajado en feriado Perú', () => {
+  it('suma 100% del tiempo trabajado en feriado Perú', () => {
     const entry = makeEntry('2026-12-25', 9 * 60, 14 * 60, {
-      status: 'holiday',
-      lunchMin: 0
+      status: 'holiday'
     });
     const ev = evaluateDay('2026-12-25', entry, DEFAULT_SETTINGS, makeClock('2026-12-25'));
     assert.equal(ev.holidayName, 'Navidad');
     assert.equal(ev.deltaMin, 300);
   });
 
-  it('calcula turno activo en vivo y hora estimada de salida', () => {
+  it('calcula turno activo y hora estimada de salida', () => {
     const entry = makeEntry('2026-12-21', 8 * 60 + 30, null);
     const ev = evaluateDay('2026-12-21', entry, DEFAULT_SETTINGS, makeClock('2026-12-21', 13 * 60 + 30));
     assert.equal(ev.isActiveShift, true);
-    assert.equal(ev.presenceMin, 300);
+    assert.equal(ev.workedMin, 300);
     assert.equal(ev.targetExitMin, 18 * 60 + 30);
     assert.equal(ev.activeProgressPct, 50);
   });

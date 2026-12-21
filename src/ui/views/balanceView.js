@@ -2,7 +2,8 @@ import {
   buildHeatmap28Days,
   buildPulse14Days,
   evaluateMonthPayroll,
-  evaluateWeek
+  evaluateWeek,
+  getExpectedDailyMin
 } from '../../domain/calculator.js';
 import {
   formatMinToHHMM,
@@ -121,9 +122,9 @@ export function renderBalanceView(payload, selectedMonthKey, nowLima, onChangeMo
   const bulletGrid = document.createElement('div');
   bulletGrid.className = 'grid-2';
 
-  const expectedNetDay = Math.max(1, payload.settings.dailyPresenceMin - payload.settings.defaultLunchMin);
-  const weekTarget = payload.settings.workDays.length * expectedNetDay;
-  const monthTarget = proj.totalMonthWorkdays * expectedNetDay;
+  const expectedDayMin = getExpectedDailyMin(payload.settings);
+  const weekTarget = payload.settings.workDays.length * expectedDayMin;
+  const monthTarget = proj.totalMonthWorkdays * expectedDayMin;
 
   bulletGrid.innerHTML = `
     <section class="card card-compact">
@@ -133,12 +134,12 @@ export function renderBalanceView(payload, selectedMonthKey, nowLima, onChangeMo
       </div>
       <div class="bullet-block">
         <div class="bullet-meta">
-          <span class="bullet-label">Horas netas</span>
-          <span class="bullet-nums">${formatMinToHHMM(week.netWorkMin)} / ${formatMinToHHMM(weekTarget)}</span>
+          <span class="bullet-label">Horas semana</span>
+          <span class="bullet-nums">${formatMinToHHMM(week.workedMin)} / ${formatMinToHHMM(weekTarget)}</span>
         </div>
         <div class="bullet-track">
           <div class="bullet-safe-zone" style="width:100%"></div>
-          <div class="bullet-fill ${week.deltaMin >= 0 ? 'green' : 'orange'}" style="width:${Math.min(100, (week.netWorkMin / Math.max(1, weekTarget)) * 100)}%"></div>
+          <div class="bullet-fill ${week.deltaMin >= 0 ? 'green' : 'orange'}" style="width:${Math.min(100, (week.workedMin / Math.max(1, weekTarget)) * 100)}%"></div>
           <div class="bullet-target" style="left:99%"></div>
         </div>
       </div>
@@ -151,12 +152,12 @@ export function renderBalanceView(payload, selectedMonthKey, nowLima, onChangeMo
       </div>
       <div class="bullet-block">
         <div class="bullet-meta">
-          <span class="bullet-label">Horas netas</span>
-          <span class="bullet-nums">${formatMinToHHMM(proj.netWorkMin)} / ${formatMinToHHMM(monthTarget)}</span>
+          <span class="bullet-label">Horas mes</span>
+          <span class="bullet-nums">${formatMinToHHMM(proj.workedMin)} / ${formatMinToHHMM(monthTarget)}</span>
         </div>
         <div class="bullet-track">
           <div class="bullet-safe-zone" style="width:100%"></div>
-          <div class="bullet-fill blue" style="width:${Math.min(100, (proj.netWorkMin / Math.max(1, monthTarget)) * 100)}%"></div>
+          <div class="bullet-fill blue" style="width:${Math.min(100, (proj.workedMin / Math.max(1, monthTarget)) * 100)}%"></div>
           <div class="bullet-target" style="left:99%"></div>
         </div>
       </div>

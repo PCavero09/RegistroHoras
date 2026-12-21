@@ -20,7 +20,7 @@ import {
   saveSyncCreds,
   setSyncDirty
 } from './services/storage.js';
-import { openEntrySheet } from './ui/components/entrySheet.js';
+import { openEntrySheet, openLeaveSheet } from './ui/components/entrySheet.js';
 import { icon } from './ui/icons.js';
 import { renderBalanceView } from './ui/views/balanceView.js';
 import { renderHistoryView } from './ui/views/historyView.js';
@@ -139,81 +139,46 @@ function mutateEntry(entry, toastMsg) {
 function deleteEntry(dateKey) {
   const existing = payload.entries[dateKey];
   if (!existing) return;
-  const tombstone = {
-    ...existing,
-    deleted: true,
-    updatedAt: new Date().toISOString()
-  };
-  mutateEntry(tombstone, 'Registro eliminado');
+  mutateEntry(
+    {
+      ...existing,
+      deleted: true,
+      updatedAt: new Date().toISOString()
+    },
+    'Marca eliminada'
+  );
 }
 
 function handleClockInNow() {
   const now = getLimaNow();
   const existing = payload.entries[now.dateKey];
   const defaultStatus = getDefaultStatusForDate(now.dateKey, payload.settings);
-  const entry = {
-    id: now.dateKey,
-    date: now.dateKey,
-    status: existing && !existing.deleted ? existing.status : defaultStatus,
-    checkInMin: now.minutes,
-    checkOutMin: null,
-    lunchMin: payload.settings.defaultLunchMin,
-    lunchStartMin: null,
-    updatedAt: new Date().toISOString(),
-    deleted: false
-  };
-  mutateEntry(entry, `Entrada marcada ${formatMinToClock(now.minutes)}`);
+  mutateEntry(
+    {
+      id: now.dateKey,
+      date: now.dateKey,
+      status: existing && !existing.deleted ? existing.status : defaultStatus,
+      checkInMin: now.minutes,
+      checkOutMin: null,
+      updatedAt: new Date().toISOString(),
+      deleted: false
+    },
+    `Entrada marcada ${formatMinToClock(now.minutes)}`
+  );
 }
 
 function handleClockOutNow() {
   const now = getLimaNow();
   const existing = payload.entries[now.dateKey];
   if (!existing || existing.deleted || existing.checkInMin === null) return;
-
-  let finalLunch = existing.lunchMin;
-  if (existing.lunchStartMin != null) {
-    const pausedDur = Math.max(0, now.minutes - existing.lunchStartMin);
-    finalLunch =
-      existing.lunchMin === payload.settings.defaultLunchMin
-        ? pausedDur
-        : existing.lunchMin + pausedDur;
-  }
-
-  const entry = {
-    ...existing,
-    checkOutMin: now.minutes < existing.checkInMin ? now.minutes + 1440 : now.minutes,
-    lunchMin: finalLunch,
-    lunchStartMin: null,
-    updatedAt: new Date().toISOString()
-  };
-  mutateEntry(entry, `Salida marcada ${formatMinToClock(now.minutes)}`);
-}
-
-function handleToggleLunchPause() {
-  const now = getLimaNow();
-  const existing = payload.entries[now.dateKey];
-  if (!existing || existing.deleted || existing.checkInMin === null || existing.checkOutMin !== null) {
-    return;
-  }
-
-  if (existing.lunchStartMin == null) {
-    const entry = {
+  mutateEntry(
+    {
       ...existing,
-      lunchMin: 0,
-      lunchStartMin: now.minutes,
+      checkOutMin: now.minutes < existing.checkInMin ? now.minutes + 1440 : now.minutes,
       updatedAt: new Date().toISOString()
-    };
-    mutateEntry(entry, 'Refrigerio iniciado');
-  } else {
-    const elapsedLunch = Math.max(0, now.minutes - existing.lunchStartMin);
-    const entry = {
-      ...existing,
-      lunchMin: existing.lunchMin + elapsedLunch,
-      lunchStartMin: null,
-      updatedAt: new Date().toISOString()
-    };
-    mutateEntry(entry, `Turno reanudado (${entry.lunchMin}m ref.)`);
-  }
+    },
+    `Salida marcada ${formatMinToClock(now.minutes)}`
+  );
 }
 
 function handleAdjustClockOutMinus15() {
@@ -233,19 +198,37 @@ function handleAdjustClockOutMinus15() {
 
 function openDateSheet(dateKey) {
   if (closeSheetFn) closeSheetFn();
-  const defaultStatus = getDefaultStatusForDate(dateKey, payload.settings);
-  closeSheetFn = openEntrySheet(
+  closeSheetFn = openEntrySheet(document.body, dateKey, payload.entries, payload.settings, {
+    onSave: (entry) => mutateEntry(entry, 'Marca guardada'),
+    onDelete: (d) => deleteEntry(d),
+    onClose: () => {
+      closeSheetFn = null;
+    }
+  });
+}
+
+function openTodayLeaveSheet() {
+  if (closeSheetFn) closeSheetFn();
+  const todayKey = getLimaNow().dateKey;
+  closeSheetFn = openLeaveSheet(
     document.body,
-    dateKey,
-    payload.entries[dateKey],
-    defaultStatus,
-    payload.settings,
-    {
-      onSave: (entry) => mutateEntry(entry, 'Registro guardado'),
-      onDelete: (d) => deleteEntry(d),
-      onClose: () => {
-        closeSheetFn = null;
-      }
+    todayKey,
+    (dateKey, status) => {
+      mutateEntry(
+        {
+          id: dateKey,
+          date: dateKey,
+          status,
+          checkInMin: null,
+          checkOutMin: null,
+          updatedAt: new Date().toISOString(),
+          deleted: false
+        },
+        'Licencia registrada'
+      );
+    },
+    () => {
+      closeSheetFn = null;
     }
   );
 }
@@ -354,9 +337,8 @@ function render() {
     viewEl = renderTodayView(payload, nowLima, {
       onClockInNow: handleClockInNow,
       onClockOutNow: handleClockOutNow,
-      onToggleLunchPause: handleToggleLunchPause,
       onOpenManualSheet: (d) => openDateSheet(d),
-      onQuickCompensateToday: () => openDateSheet(nowLima.dateKey),
+      onOpenLeaveSheet: openTodayLeaveSheet,
       onAdjustClockOutMinus15: handleAdjustClockOutMinus15,
       onOpenHistoryTab: () => {
         activeTab = 'history';
@@ -380,7 +362,7 @@ function render() {
       },
       onEditDate: (d) => openDateSheet(d),
       onExportCsv: (m) => {
-        const csv = buildMonthCsv(m, payload.entries, payload.settings);
+        const csv = buildMonthCsv(m, payload.entries, payload.settings, nowLima);
         downloadTextFile(`registro-horas-${m}.csv`, csv, 'text/csv;charset=utf-8');
         showToast('CSV exportado');
       }
@@ -489,7 +471,6 @@ function render() {
   appRoot.replaceChildren(shell);
 }
 
-// Refresco suave cada minuto para mantener al día la barra de jornada si hay turno abierto
 window.setInterval(() => {
   if (activeTab !== 'today') return;
   const nowLima = getLimaNow();
@@ -508,12 +489,10 @@ window.setInterval(() => {
   if (heroSub) {
     const exitClock =
       todayEval.targetExitMin !== null ? formatMinToClock(todayEval.targetExitMin) : '--:--';
-    heroSub.textContent = todayEval.isOnLunch
-      ? `Refrigerio en curso · Salida meta ${exitClock}`
-      : `Salida meta ${exitClock} (${formatMinToHHMM(todayEval.presenceMin)} transcurridas)`;
+    heroSub.textContent = `Salida meta ${exitClock} (${formatMinToHHMM(todayEval.workedMin)} transcurridas)`;
   }
   if (progTxt) {
-    progTxt.textContent = `${formatMinToHHMM(todayEval.presenceMin)} · ${Math.round(todayEval.activeProgressPct)}%`;
+    progTxt.textContent = `${formatMinToHHMM(todayEval.workedMin)} · ${Math.round(todayEval.activeProgressPct)}%`;
   }
   if (progFill) {
     const fillPct = Math.min(

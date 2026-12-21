@@ -50,8 +50,8 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
       <span class="eyebrow">${formatMonthLabel(selectedMonthKey)}</span>
       <button type="button" class="btn-chip" id="hist-next" aria-label="Mes siguiente">${icon('chevronRight', 16)}</button>
     </div>
-    <h1 class="hero-value">${formatMinToHHMM(proj.netWorkMin)}</h1>
-    <p class="hero-sub">Horas netas registradas en el mes</p>
+    <h1 class="hero-value">${formatMinToHHMM(proj.workedMin)}</h1>
+    <p class="hero-sub">Horas registradas en el mes</p>
     <div class="pill-row">
       <span class="pill">${proj.loggedWorkdays === 1 ? '1 día marcado' : `${proj.loggedWorkdays} días marcados`}</span>
       <span class="pill ${proj.monthBalanceMin >= 0 ? 'green' : 'orange'}">${formatMinToHHMM(proj.monthBalanceMin, true)} saldo</span>
@@ -59,7 +59,7 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
     <div class="btn-row" style="margin-top:4px">
       <button type="button" class="btn-secondary" id="hist-add">
         ${icon('plus', 16)}
-        <span>Agregar día</span>
+        <span>Agregar marca</span>
       </button>
       <button type="button" class="btn-secondary" id="hist-csv">
         ${icon('download', 16)}
@@ -116,10 +116,10 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
     empty.className = 'card hero-card';
     empty.innerHTML = `
       <span class="eyebrow">Sin registros</span>
-      <p class="hero-sub">Marca tu entrada o agrega un día pasado para iniciar tu hoja de horas.</p>
+      <p class="hero-sub">Marca tu entrada o agrega un día pasado para ver tu historial.</p>
       <button type="button" class="btn-secondary" id="hist-empty-add" style="width:auto;padding:0 18px">
         ${icon('plus', 16)}
-        <span>Registrar día</span>
+        <span>Agregar marca</span>
       </button>
     `;
     empty
@@ -133,7 +133,7 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
       .map(({ entry, evalDay }) => {
         const timeRange =
           evalDay.checkInMin !== null && evalDay.checkOutMin !== null
-            ? `${formatMinToClock(evalDay.checkInMin)} → ${formatMinToClock(evalDay.checkOutMin)} · Ref ${evalDay.lunchMin}m`
+            ? `${formatMinToClock(evalDay.checkInMin)} → ${formatMinToClock(evalDay.checkOutMin)} · ${formatMinToHHMM(evalDay.workedMin)}`
             : evalDay.isActiveShift
               ? `Entrada ${formatMinToClock(evalDay.checkInMin ?? 0)} · En curso`
               : STATUS_NAMES[evalDay.status];
@@ -155,7 +155,7 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
         return `
           <button type="button" class="ios-row" data-edit-date="${entry.date}">
             <div class="ios-row-main">
-              <span class="ios-row-title">${formatShortDateEs(entry.date)}${entry.note ? ` · ${entry.note.replace(/</g, '&lt;')}` : ''}</span>
+              <span class="ios-row-title">${formatShortDateEs(entry.date)}</span>
               <span class="ios-row-sub">${timeRange}</span>
             </div>
             <div class="ios-row-end">

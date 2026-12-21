@@ -22,7 +22,6 @@ describe('Merge LWW de sincronización GitHub Gist', () => {
       status: 'workday',
       checkInMin: 480,
       checkOutMin: 1080,
-      lunchMin: 60,
       updatedAt: '2026-12-21T23:00:00.000Z'
     };
 
@@ -33,7 +32,6 @@ describe('Merge LWW de sincronización GitHub Gist', () => {
       status: 'workday',
       checkInMin: 500,
       checkOutMin: null,
-      lunchMin: 60,
       updatedAt: '2026-12-22T13:20:00.000Z'
     };
 
@@ -50,7 +48,6 @@ describe('Merge LWW de sincronización GitHub Gist', () => {
       status: 'workday',
       checkInMin: 480,
       checkOutMin: 1080,
-      lunchMin: 60,
       updatedAt: '2026-12-21T18:00:00.000Z'
     };
 
@@ -61,7 +58,6 @@ describe('Merge LWW de sincronización GitHub Gist', () => {
       status: 'workday',
       checkInMin: 480,
       checkOutMin: 1080,
-      lunchMin: 60,
       deleted: true,
       updatedAt: '2026-12-21T19:00:00.000Z'
     };
