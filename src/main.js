@@ -6,7 +6,6 @@ import {
 import {
   formatMinToClock,
   formatMinToHHMM,
-  formatSecToHHMMSS,
   getLimaNow,
   getMonthKey
 } from './domain/timePeru.js';
@@ -269,7 +268,7 @@ function handleUpdateSettings(partial) {
 const NAV_ITEMS = [
   { id: 'today', label: 'Hoy', iconName: 'clock' },
   { id: 'balance', label: 'Balance', iconName: 'chart' },
-  { id: 'history', label: 'Hoja', iconName: 'list' },
+  { id: 'history', label: 'Historial', iconName: 'list' },
   { id: 'settings', label: 'Ajustes', iconName: 'sliders' }
 ];
 
@@ -358,7 +357,11 @@ function render() {
       onToggleLunchPause: handleToggleLunchPause,
       onOpenManualSheet: (d) => openDateSheet(d),
       onQuickCompensateToday: () => openDateSheet(nowLima.dateKey),
-      onAdjustClockOutMinus15: handleAdjustClockOutMinus15
+      onAdjustClockOutMinus15: handleAdjustClockOutMinus15,
+      onOpenHistoryTab: () => {
+        activeTab = 'history';
+        render();
+      }
     });
   } else if (activeTab === 'balance') {
     viewEl = renderBalanceView(payload, selectedMonthKey, nowLima, (m) => {
@@ -486,6 +489,7 @@ function render() {
   appRoot.replaceChildren(shell);
 }
 
+// Refresco suave cada minuto para mantener al día la barra de jornada si hay turno abierto
 window.setInterval(() => {
   if (activeTab !== 'today') return;
   const nowLima = getLimaNow();
@@ -497,18 +501,16 @@ window.setInterval(() => {
   );
   if (!todayEval.isActiveShift) return;
 
-  const heroVal = document.getElementById('hero-today-value');
   const heroSub = document.getElementById('hero-today-sub');
   const progTxt = document.getElementById('hero-today-progress');
   const progFill = document.getElementById('hero-today-fill');
 
-  if (heroVal) heroVal.textContent = formatSecToHHMMSS(todayEval.activeElapsedSec);
   if (heroSub) {
     const exitClock =
       todayEval.targetExitMin !== null ? formatMinToClock(todayEval.targetExitMin) : '--:--';
     heroSub.textContent = todayEval.isOnLunch
-      ? `En refrigerio (${todayEval.lunchMin + todayEval.liveLunchMin}m) · Meta salida ${exitClock}`
-      : `Entrada ${formatMinToClock(todayEval.checkInMin ?? 0)} · Meta salida ${exitClock}`;
+      ? `Refrigerio en curso · Salida meta ${exitClock}`
+      : `Salida meta ${exitClock} (${formatMinToHHMM(todayEval.presenceMin)} transcurridas)`;
   }
   if (progTxt) {
     progTxt.textContent = `${formatMinToHHMM(todayEval.presenceMin)} · ${Math.round(todayEval.activeProgressPct)}%`;
@@ -520,7 +522,7 @@ window.setInterval(() => {
     );
     progFill.style.width = `${fillPct}%`;
   }
-}, 1000);
+}, 60000);
 
 if (window.matchMedia) {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

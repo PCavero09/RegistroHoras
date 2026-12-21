@@ -2,11 +2,19 @@ import { evaluateDay, evaluateMonthPayroll, evaluateWeek } from '../../domain/ca
 import {
   formatMinToClock,
   formatMinToHHMM,
-  formatSecToHHMMSS,
   formatShortDateEs,
   getMonthKey
 } from '../../domain/timePeru.js';
 import { icon } from '../icons.js';
+
+const STATUS_NAMES = {
+  workday: 'Laboral',
+  holiday: 'Feriado',
+  compensated: 'Compensado',
+  vacation: 'Vacaciones',
+  medical_leave: 'Desc. Médico',
+  weekend: 'Fin de sem.'
+};
 
 export function renderTodayView(payload, nowLima, actions) {
   const wrap = document.createElement('div');
@@ -22,51 +30,54 @@ export function renderTodayView(payload, nowLima, actions) {
     nowLima
   );
 
-  let heroTitle = '00:00:00';
+  // Hero status (sin contador de segundos; enfocado en Entrada / Salida y balance)
+  let heroTitle = 'Sin marca';
   let heroClass = '';
-  let heroSub = `${formatShortDateEs(todayKey)} · Meta ${formatMinToHHMM(payload.settings.dailyPresenceMin)} h`;
+  let heroSub = `Jornada ${formatMinToHHMM(payload.settings.dailyPresenceMin)}h · Refrigerio ${payload.settings.defaultLunchMin}m`;
+
+  const checkInText =
+    todayEval.checkInMin !== null ? formatMinToClock(todayEval.checkInMin) : '--:--';
+  const checkOutText =
+    todayEval.checkOutMin !== null ? formatMinToClock(todayEval.checkOutMin) : '--:--';
+  const targetExitText =
+    todayEval.targetExitMin !== null ? formatMinToClock(todayEval.targetExitMin) : null;
 
   if (todayEval.isActiveShift) {
-    heroTitle = formatSecToHHMMSS(todayEval.activeElapsedSec);
-    heroClass = todayEval.isOnLunch ? '' : 'active-shift';
-    const exitClock =
-      todayEval.targetExitMin !== null ? formatMinToClock(todayEval.targetExitMin) : '--:--';
+    heroTitle = 'En turno';
+    heroClass = 'active-shift';
     heroSub = todayEval.isOnLunch
-      ? `En refrigerio (${todayEval.lunchMin + todayEval.liveLunchMin}m) · Meta salida ${exitClock}`
-      : `Entrada ${formatMinToClock(todayEval.checkInMin ?? 0)} · Meta salida ${exitClock}`;
+      ? `Refrigerio en curso · Salida meta ${targetExitText ?? '--:--'}`
+      : `Salida meta ${targetExitText ?? '--:--'} (${formatMinToHHMM(todayEval.presenceMin)} transcurridas)`;
   } else if (todayEval.hasEntry && todayEval.isComplete) {
     if (todayEval.status === 'vacation') {
       heroTitle = 'Vacaciones';
-      heroSub = `${formatShortDateEs(todayKey)} · Sin deuda horaria`;
+      heroSub = 'Día libre sin deuda horaria';
     } else if (todayEval.status === 'medical_leave') {
       heroTitle = 'Desc. Médico';
-      heroSub = `${formatShortDateEs(todayKey)} · Sin deuda horaria`;
+      heroSub = 'Licencia sin deuda horaria';
     } else if (todayEval.status === 'compensated') {
       heroTitle = formatMinToHHMM(todayEval.deltaMin, true);
       heroClass = 'negative';
-      heroSub = `${formatShortDateEs(todayKey)} · Compensación tomada`;
+      heroSub = 'Día tomado por compensación';
     } else {
       heroTitle = formatMinToHHMM(todayEval.deltaMin, true);
       heroClass = todayEval.deltaMin >= 0 ? 'positive' : 'negative';
-      heroSub = `Hoy ${formatMinToClock(todayEval.checkInMin ?? 0)} → ${formatMinToClock(
-        todayEval.checkOutMin ?? 0
-      )} · ${formatMinToHHMM(todayEval.netWorkMin)} netas`;
+      heroSub = `${formatMinToHHMM(todayEval.netWorkMin)} netas · Ref. ${todayEval.lunchMin}m`;
     }
   } else if (todayEval.status === 'holiday') {
     heroTitle = 'Feriado';
-    heroSub = `${formatShortDateEs(todayKey)} · ${todayEval.holidayName ?? 'Día no laborable'}`;
+    heroSub = todayEval.holidayName ?? 'Día no laborable';
   } else if (todayEval.status === 'weekend') {
     heroTitle = 'Descanso';
-    heroSub = `${formatShortDateEs(todayKey)} · Fin de semana`;
+    heroSub = 'Fin de semana';
   }
 
   const monthPillTone =
     monthProj.monthBalanceMin > 0 ? 'green' : monthProj.monthBalanceMin < 0 ? 'orange' : '';
-
   const monthPillText =
     monthProj.monthBalanceMin >= 0
       ? `Mes ${formatMinToHHMM(monthProj.monthBalanceMin, true)}`
-      : `Faltan ${formatMinToHHMM(Math.abs(monthProj.monthBalanceMin))}`;
+      : `Debes ${formatMinToHHMM(Math.abs(monthProj.monthBalanceMin))}`;
 
   const progressPct = Math.min(115, Math.max(0, todayEval.activeProgressPct));
   const fillPct = Math.min(100, (progressPct / 115) * 100);
@@ -91,13 +102,13 @@ export function renderTodayView(payload, nowLima, actions) {
           <span>Marcar Salida</span>
         </button>
         <div class="btn-row">
-          <button type="button" class="btn-secondary" id="btn-lunch-toggle">
-            ${icon(todayEval.isOnLunch ? 'play' : 'pause', 16)}
-            <span>${todayEval.isOnLunch ? 'Reanudar turno' : 'Pausar ref.'}</span>
-          </button>
           <button type="button" class="btn-secondary" id="btn-manual-today">
             ${icon('edit', 16)}
             <span>Digitar hora</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btn-lunch-toggle">
+            ${icon(todayEval.isOnLunch ? 'play' : 'pause', 16)}
+            <span>${todayEval.isOnLunch ? 'Reanudar' : 'Pausar ref.'}</span>
           </button>
         </div>
       </div>
@@ -107,7 +118,7 @@ export function renderTodayView(payload, nowLima, actions) {
       <div class="action-stack">
         <button type="button" class="btn-primary" id="btn-manual-today">
           ${icon('edit', 18)}
-          <span>Editar marcación</span>
+          <span>Editar marcas de hoy</span>
         </button>
         ${
           todayEval.checkOutMin !== null
@@ -135,11 +146,11 @@ export function renderTodayView(payload, nowLima, actions) {
         <div class="btn-row">
           <button type="button" class="btn-secondary" id="btn-manual-today">
             ${icon('edit', 16)}
-            <span>Digitar hora</span>
+            <span>Digitar horas</span>
           </button>
           <button type="button" class="btn-secondary" id="btn-compensate-today">
             ${icon('calendar', 16)}
-            <span>Compensar / Lic.</span>
+            <span>Ausencia / Lic.</span>
           </button>
         </div>
       </div>
@@ -149,15 +160,27 @@ export function renderTodayView(payload, nowLima, actions) {
   const heroCard = document.createElement('section');
   heroCard.className = 'card hero-card';
   heroCard.innerHTML = `
-    <span class="eyebrow">Turno de hoy</span>
+    <span class="eyebrow">${formatShortDateEs(todayKey)}</span>
     <h1 class="hero-value ${heroClass}" id="hero-today-value">${heroTitle}</h1>
     <p class="hero-sub" id="hero-today-sub">${heroSub}</p>
-    <div class="pill-row">
-      <span class="pill ${monthPillTone}">${monthPillText}</span>
-      <span class="pill">${monthProj.ordinaryHoursDecimal.toFixed(2)}h / ${monthProj.workedDaysDecimal.toFixed(2)}d</span>
+
+    <div class="punch-pair">
+      <button type="button" class="punch-tile" id="tile-in" aria-label="Editar hora de entrada">
+        <span class="eyebrow">Entrada</span>
+        <span class="punch-time ${todayEval.checkInMin === null ? 'muted' : ''}">${checkInText}</span>
+      </button>
+      <button type="button" class="punch-tile" id="tile-out" aria-label="Editar hora de salida">
+        <span class="eyebrow">${todayEval.isActiveShift && targetExitText ? `Meta ${targetExitText}` : 'Salida'}</span>
+        <span class="punch-time ${todayEval.checkOutMin === null ? (todayEval.isActiveShift ? 'blue' : 'muted') : ''}">${checkOutText}</span>
+      </button>
     </div>
 
-    <div class="bullet-block" style="margin-top:6px">
+    <div class="pill-row">
+      <span class="pill ${monthPillTone}">${monthPillText}</span>
+      <span class="pill">${monthProj.ordinaryHoursDecimal.toFixed(2)}h · ${monthProj.workedDaysDecimal.toFixed(2)}d</span>
+    </div>
+
+    <div class="bullet-block" style="margin-top:2px">
       <div class="bullet-meta">
         <span class="bullet-label">Jornada ${formatMinToHHMM(payload.settings.dailyPresenceMin)}h</span>
         <span class="bullet-nums" id="hero-today-progress">${formatMinToHHMM(todayEval.presenceMin)} · ${Math.round(todayEval.activeProgressPct)}%</span>
@@ -171,82 +194,135 @@ export function renderTodayView(payload, nowLima, actions) {
 
     ${primaryActionsHtml}
   `;
-
   wrap.appendChild(heroCard);
 
-  const lowerGrid = document.createElement('div');
-  lowerGrid.className = 'grid-2';
-
-  const payrollCard = document.createElement('section');
-  payrollCard.className = 'card card-compact';
+  // Compact Status Strip (240h/30d + Semana)
   const deficitAlert = monthProj.monthBalanceMin < 0;
-  payrollCard.innerHTML = `
-    <div class="card-head">
-      <h2 class="section-title">Meta 240h / 30d</h2>
-      <span class="pill ${deficitAlert ? 'orange' : 'green'}">${deficitAlert ? 'Por recuperar' : 'Asegurada'}</span>
-    </div>
-    <div class="stat-pair">
-      <div class="stat-tile">
-        <span class="eyebrow">H. Ordinarias</span>
-        <span class="stat-tile-val">${monthProj.ordinaryHoursDecimal.toFixed(2)}</span>
-      </div>
-      <div class="stat-tile">
-        <span class="eyebrow">D. Laborados</span>
-        <span class="stat-tile-val">${monthProj.workedDaysDecimal.toFixed(2)}</span>
-      </div>
-    </div>
-    <p class="hero-sub" style="margin-top:10px;text-align:left">
-      ${
-        deficitAlert
-          ? `Recupera ${formatMinToHHMM(Math.abs(monthProj.monthBalanceMin))}: +${monthProj.recoveryPerDayMin}m/día en ${Math.max(1, monthProj.remainingWorkdays)} días hábiles.`
-          : `Colchón disponible de ${formatMinToHHMM(monthProj.monthBalanceMin)} para compensar este mes.`
-      }
-    </p>
-  `;
-
-  const weekCard = document.createElement('section');
-  weekCard.className = 'card card-compact';
   const weekTargetNet =
     payload.settings.workDays.length *
     (payload.settings.dailyPresenceMin - payload.settings.defaultLunchMin);
-  const weekPct = weekTargetNet > 0 ? Math.min(100, (weekSummary.netWorkMin / weekTargetNet) * 100) : 0;
-  weekCard.innerHTML = `
-    <div class="card-head">
-      <h2 class="section-title">Semana actual</h2>
-      <span class="pill ${weekSummary.deltaMin >= 0 ? 'green' : 'orange'}">${formatMinToHHMM(weekSummary.deltaMin, true)}</span>
-    </div>
-    <div class="bullet-block">
-      <div class="bullet-meta">
-        <span class="bullet-label">Neto semanal</span>
-        <span class="bullet-nums">${formatMinToHHMM(weekSummary.netWorkMin)} / ${formatMinToHHMM(weekTargetNet)}</span>
+
+  const summaryCard = document.createElement('section');
+  summaryCard.className = 'card card-compact';
+  summaryCard.innerHTML = `
+    <div class="stat-pair">
+      <div class="stat-tile">
+        <span class="eyebrow">Planilla mes</span>
+        <span class="stat-tile-val" style="font-size:1.12rem">${monthProj.ordinaryHoursDecimal.toFixed(2)}h · ${monthProj.workedDaysDecimal.toFixed(2)}d</span>
+        <span class="ios-row-sub">${
+          deficitAlert
+            ? `+${monthProj.recoveryPerDayMin}m/día (${Math.max(1, monthProj.remainingWorkdays)}d)`
+            : 'Meta 240h asegurada'
+        }</span>
       </div>
-      <div class="bullet-track">
-        <div class="bullet-safe-zone" style="width:100%"></div>
-        <div class="bullet-fill ${weekSummary.deltaMin >= 0 ? 'green' : 'orange'}" style="width:${weekPct}%"></div>
-        <div class="bullet-target" style="left:99%"></div>
+      <div class="stat-tile">
+        <span class="eyebrow">Semana actual</span>
+        <span class="stat-tile-val" style="font-size:1.12rem">${formatMinToHHMM(weekSummary.netWorkMin)} / ${formatMinToHHMM(weekTargetNet)}</span>
+        <span class="ios-row-sub">${formatMinToHHMM(weekSummary.deltaMin, true)} · ${
+          weekSummary.workedDaysCount === 1 ? '1 día' : `${weekSummary.workedDaysCount} días`
+        }</span>
       </div>
     </div>
-    <p class="hero-sub" style="margin-top:10px;text-align:left">
-      ${weekSummary.workedDaysCount === 1 ? '1 día marcado' : `${weekSummary.workedDaysCount} días marcados`} · Presencia ${formatMinToHHMM(weekSummary.presenceMin)}
-    </p>
   `;
+  wrap.appendChild(summaryCard);
 
-  lowerGrid.appendChild(payrollCard);
-  lowerGrid.appendChild(weekCard);
-  wrap.appendChild(lowerGrid);
+  // Marcas Recientes (Historial visible directamente en Hoy)
+  const recentEntries = Object.values(payload.entries)
+    .filter((e) => !e.deleted)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 6);
 
-  wrap.querySelector('#btn-clock-in')?.addEventListener('click', actions.onClockInNow);
-  wrap.querySelector('#btn-clock-out')?.addEventListener('click', actions.onClockOutNow);
-  wrap.querySelector('#btn-lunch-toggle')?.addEventListener('click', actions.onToggleLunchPause);
-  wrap
+  const recentSection = document.createElement('section');
+  recentSection.className = 'card card-compact';
+  recentSection.innerHTML = `
+    <div class="card-head" style="margin-bottom:10px">
+      <h2 class="section-title">Marcas recientes</h2>
+      <button type="button" class="link-btn" id="btn-go-history">
+        <span>Ver historial</span>
+        ${icon('chevronRight', 15)}
+      </button>
+    </div>
+    ${
+      recentEntries.length === 0
+        ? `
+      <div class="stat-tile" style="align-items:center;text-align:center;padding:16px">
+        <span class="ios-row-sub">Aún no tienes marcas registradas</span>
+        <button type="button" class="btn-chip" id="btn-add-past-day" style="margin-top:6px">
+          ${icon('plus', 15)}
+          <span>Registrar día pasado</span>
+        </button>
+      </div>
+    `
+        : `
+      <div class="ios-list">
+        ${recentEntries
+          .map((entry) => {
+            const ev = evaluateDay(entry.date, entry, payload.settings, nowLima);
+            const range =
+              ev.checkInMin !== null && ev.checkOutMin !== null
+                ? `${formatMinToClock(ev.checkInMin)} → ${formatMinToClock(ev.checkOutMin)} · ${formatMinToHHMM(ev.netWorkMin)} netas`
+                : ev.isActiveShift
+                  ? `Entrada ${formatMinToClock(ev.checkInMin ?? 0)} · Salida pendiente`
+                  : STATUS_NAMES[ev.status];
+
+            const pillCls = ev.isActiveShift
+              ? 'blue'
+              : ev.deltaMin > 0
+                ? 'green'
+                : ev.deltaMin < 0
+                  ? 'orange'
+                  : '';
+            const pillTxt = ev.isActiveShift
+              ? 'Activo'
+              : ev.status === 'vacation' || ev.status === 'medical_leave'
+                ? STATUS_NAMES[ev.status]
+                : formatMinToHHMM(ev.deltaMin, true);
+
+            return `
+              <button type="button" class="ios-row" data-recent-date="${entry.date}">
+                <div class="ios-row-main">
+                  <span class="ios-row-title">${formatShortDateEs(entry.date)}</span>
+                  <span class="ios-row-sub">${range}</span>
+                </div>
+                <div class="ios-row-end">
+                  <span class="pill ${pillCls}">${pillTxt}</span>
+                </div>
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    `
+    }
+  `;
+  wrap.appendChild(recentSection);
+
+  // Event wiring
+  heroCard.querySelector('#tile-in')?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
+  heroCard.querySelector('#tile-out')?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
+  heroCard.querySelector('#btn-clock-in')?.addEventListener('click', actions.onClockInNow);
+  heroCard.querySelector('#btn-clock-out')?.addEventListener('click', actions.onClockOutNow);
+  heroCard.querySelector('#btn-lunch-toggle')?.addEventListener('click', actions.onToggleLunchPause);
+  heroCard
     .querySelector('#btn-manual-today')
     ?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
-  wrap
+  heroCard
     .querySelector('#btn-compensate-today')
     ?.addEventListener('click', actions.onQuickCompensateToday);
-  wrap
+  heroCard
     .querySelector('#btn-minus-15')
     ?.addEventListener('click', actions.onAdjustClockOutMinus15);
+
+  recentSection.querySelector('#btn-go-history')?.addEventListener('click', actions.onOpenHistoryTab);
+  recentSection
+    .querySelector('#btn-add-past-day')
+    ?.addEventListener('click', () => actions.onOpenManualSheet(todayKey));
+  recentSection.querySelectorAll('[data-recent-date]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const d = row.dataset.recentDate;
+      if (d) actions.onOpenManualSheet(d);
+    });
+  });
 
   return wrap;
 }
