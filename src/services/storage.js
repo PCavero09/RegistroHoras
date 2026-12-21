@@ -8,6 +8,7 @@ const DIRTY_KEY = 'registrohoras:sync_dirty';
 
 export function createDefaultSettings() {
   return {
+    userName: '',
     dailyPresenceMin: 600, // 10:00 h diarias
     workDays: [1, 2, 3, 4, 5],
     monthlyReset: true,
@@ -77,8 +78,10 @@ export function sanitizePayload(raw) {
   const workDays = Array.isArray(s.workDays)
     ? s.workDays.filter((n) => typeof n === 'number' && n >= 0 && n <= 6)
     : defaults.workDays;
+  const userName = typeof s.userName === 'string' ? s.userName.trim().slice(0, 32) : '';
 
   const settings = {
+    userName,
     dailyPresenceMin:
       typeof s.dailyPresenceMin === 'number' && s.dailyPresenceMin >= 60 && s.dailyPresenceMin <= 960
         ? Math.round(s.dailyPresenceMin)

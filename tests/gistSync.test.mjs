@@ -65,4 +65,23 @@ describe('Merge LWW de sincronización GitHub Gist', () => {
     const merged = mergePayloads(local, remote);
     assert.equal(merged.entries['2026-12-21']?.deleted, true);
   });
+
+  it('sincroniza el nombre de usuario en settings entre dispositivos', () => {
+    const pc = makeBasePayload('pc');
+    pc.settings = {
+      ...pc.settings,
+      userName: 'Paolo',
+      updatedAt: '2026-12-21T20:00:00.000Z'
+    };
+
+    const mobile = makeBasePayload('mobile');
+    mobile.settings = {
+      ...mobile.settings,
+      userName: '',
+      updatedAt: '2026-12-21T10:00:00.000Z'
+    };
+
+    const merged = mergePayloads(mobile, pc);
+    assert.equal(merged.settings.userName, 'Paolo');
+  });
 });

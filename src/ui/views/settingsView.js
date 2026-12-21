@@ -52,7 +52,12 @@ export function renderSettingsView(payload, creds, syncState, actions) {
   prefsCard.className = 'card card-compact';
   prefsCard.innerHTML = `
     <div class="card-head">
-      <h2 class="section-title">Apariencia y Jornada</h2>
+      <h2 class="section-title">Perfil y Jornada</h2>
+    </div>
+
+    <div class="field-group" style="margin-bottom:14px">
+      <label class="field-label" for="set-username">Tu nombre</label>
+      <input id="set-username" class="input-box" type="text" maxlength="32" placeholder="Ej. Paolo" value="${escapeAttr(s.userName || '')}" />
     </div>
 
     <div class="field-group" style="margin-bottom:14px">
@@ -164,6 +169,12 @@ export function renderSettingsView(payload, creds, syncState, actions) {
   grid.appendChild(prefsCard);
   grid.appendChild(syncCard);
   wrap.appendChild(grid);
+
+  const nameInput = prefsCard.querySelector('#set-username');
+  nameInput?.addEventListener('change', () => {
+    const clean = nameInput.value.trim().slice(0, 32);
+    actions.onUpdateSettings({ userName: clean });
+  });
 
   prefsCard.querySelectorAll('[data-theme-pick]').forEach((btn) => {
     btn.addEventListener('click', () => {

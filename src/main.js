@@ -21,6 +21,7 @@ import {
   setSyncDirty
 } from './services/storage.js';
 import { openEntrySheet, openLeaveSheet } from './ui/components/entrySheet.js';
+import { openOnboardingModal } from './ui/components/onboardingModal.js';
 import { icon } from './ui/icons.js';
 import { renderBalanceView } from './ui/views/balanceView.js';
 import { renderHistoryView } from './ui/views/historyView.js';
@@ -263,6 +264,14 @@ function getSyncPillStatus() {
   return { dotClass: 'ok', text: 'Sync' };
 }
 
+function escapeHtml(val) {
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function render() {
   const nowLima = getLimaNow();
   const monthProj = evaluateMonthPayroll(
@@ -272,6 +281,9 @@ function render() {
     nowLima
   );
   const syncInfo = getSyncPillStatus();
+  const brandLabel = payload.settings.userName
+    ? `Hola, ${escapeHtml(payload.settings.userName)}`
+    : 'RegistroHoras';
 
   const shell = document.createElement('div');
   shell.className = 'app-shell';
@@ -279,10 +291,10 @@ function render() {
   const sidebar = document.createElement('aside');
   sidebar.className = 'sidebar';
   sidebar.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:2px 4px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px">
       <div class="brand-mark">
         <span class="brand-badge">${icon('clock', 16)}</span>
-        <span>RegistroHoras</span>
+        <span>${brandLabel}</span>
       </div>
       <button type="button" class="sync-pill" id="desk-sync-btn" aria-label="Sincronizar ahora">
         <span class="sync-dot ${syncInfo.dotClass}"></span>
@@ -323,7 +335,7 @@ function render() {
   mobileHeader.innerHTML = `
     <div class="brand-mark">
       <span class="brand-badge">${icon('clock', 16)}</span>
-      <span>RegistroHoras</span>
+      <span>${brandLabel}</span>
     </div>
     <button type="button" class="sync-pill" id="mob-sync-btn" aria-label="Sincronizar ahora">
       <span class="sync-dot ${syncInfo.dotClass}"></span>
@@ -529,6 +541,52 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 applyTheme(payload.settings.theme);
 render();
-if (payload.settings.autoSync && creds.token.trim()) {
+
+if (!payload.settings.userName) {
+  openOnboardingModal(document.body, '', async ({ userName, token }) => {
+    if (userName) {
+      payload = {
+        ...payload,
+        settings: {
+          ...payload.settings,
+          userName,
+          updatedAt: new Date().toISOString()
+        }
+      };
+      savePayload(payload);
+    }
+
+    if (token) {
+      const nextCreds = { ...creds, token, gistId: '', etag: '', lastError: '' };
+      const outcome = await syncWithGist(payload, nextCreds, {
+        hasLocalDirty: Boolean(userName)
+      });
+      if (outcome.status === 'error') {
+        return { error: outcome.message };
+      }
+      if (outcome.status === 'synced') {
+        payload = outcome.payload;
+        creds = outcome.creds;
+        if (userName && !payload.settings.userName) {
+          payload.settings.userName = userName;
+        }
+        savePayload(payload);
+        saveSyncCreds(creds);
+        dirty = false;
+        setSyncDirty(false);
+        applyTheme(payload.settings.theme);
+      }
+      if (!payload.settings.userName) {
+        return { error: 'Tu Gist no tiene nombre aún. Escribe tu nombre arriba.' };
+      }
+    } else if (creds.token.trim() && payload.settings.autoSync) {
+      scheduleAutoSync();
+    }
+
+    render();
+    showToast(`Hola, ${payload.settings.userName}`);
+    return {};
+  });
+} else if (payload.settings.autoSync && creds.token.trim()) {
   void runSync(false);
 }
