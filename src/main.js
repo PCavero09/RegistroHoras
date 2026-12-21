@@ -12,6 +12,8 @@ import {
 import { syncWithGist } from './services/gistSync.js';
 import {
   buildMonthCsv,
+  buildMonthSummaryText,
+  clearLocalPayload,
   isSyncDirty,
   loadPayload,
   loadSyncCreds,
@@ -104,15 +106,15 @@ async function runSync(manual) {
     dirty = false;
     setSyncDirty(false);
     applyTheme(payload.settings.theme);
-    if (manual) showToast('Sincronizado con GitHub Gist');
+    if (manual) showToast('Sincronizado');
   } else if (outcome.status === 'unchanged') {
     creds = outcome.creds;
     saveSyncCreds(creds);
     dirty = false;
     setSyncDirty(false);
-    if (manual) showToast('Al día con GitHub Gist');
+    if (manual) showToast('Al día');
   } else if (outcome.status === 'offline') {
-    if (manual) showToast('Sin internet · Guardado localmente');
+    if (manual) showToast('Sin conexión');
   } else if (outcome.status === 'error') {
     lastSyncError = outcome.message;
     creds = { ...creds, lastError: outcome.message };
@@ -146,7 +148,7 @@ function deleteEntry(dateKey) {
       deleted: true,
       updatedAt: new Date().toISOString()
     },
-    'Marca eliminada'
+    'Eliminado'
   );
 }
 
@@ -164,7 +166,7 @@ function handleClockInNow() {
       updatedAt: new Date().toISOString(),
       deleted: false
     },
-    `Entrada marcada ${formatMinToClock(now.minutes)}`
+    `Entrada ${formatMinToClock(now.minutes)}`
   );
 }
 
@@ -178,7 +180,7 @@ function handleClockOutNow() {
       checkOutMin: now.minutes < existing.checkInMin ? now.minutes + 1440 : now.minutes,
       updatedAt: new Date().toISOString()
     },
-    `Salida marcada ${formatMinToClock(now.minutes)}`
+    `Salida ${formatMinToClock(now.minutes)}`
   );
 }
 
@@ -193,14 +195,14 @@ function handleAdjustClockOutMinus15() {
       checkOutMin: nextOut,
       updatedAt: new Date().toISOString()
     },
-    `Salida ajustada ${formatMinToClock(nextOut)}`
+    `Salida ${formatMinToClock(nextOut)}`
   );
 }
 
 function openDateSheet(dateKey) {
   if (closeSheetFn) closeSheetFn();
   closeSheetFn = openEntrySheet(document.body, dateKey, payload.entries, payload.settings, {
-    onSave: (entry) => mutateEntry(entry, 'Marca guardada'),
+    onSave: (entry) => mutateEntry(entry, 'Guardado'),
     onDelete: (d) => deleteEntry(d),
     onClose: () => {
       closeSheetFn = null;
@@ -225,7 +227,7 @@ function openTodayLeaveSheet() {
           updatedAt: new Date().toISOString(),
           deleted: false
         },
-        'Licencia registrada'
+        'Guardado'
       );
     },
     () => {
@@ -249,6 +251,118 @@ function handleUpdateSettings(partial) {
   render();
 }
 
+function handleImportJsonString(raw) {
+  try {
+    const parsed = sanitizePayload(JSON.parse(raw));
+    if (!parsed) {
+      showToast('Archivo inválido');
+      return false;
+    }
+    payload = parsed;
+    savePayload(payload);
+    applyTheme(payload.settings.theme);
+    scheduleAutoSync();
+    showToast('Respaldo importado');
+    render();
+    return true;
+  } catch {
+    showToast('Archivo inválido');
+    return false;
+  }
+}
+
+async function handleShareApp() {
+  const shareUrl = `${window.location.origin}${window.location.pathname}`;
+  const shareData = {
+    title: 'RegistroHoras',
+    text: 'Control diario de jornada y horas extras.',
+    url: shareUrl
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch {
+      // fallback to clipboard
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showToast('Enlace copiado');
+  } catch {
+    showToast(shareUrl);
+  }
+}
+
+async function handleCopySummary(monthKey) {
+  const nowLima = getLimaNow();
+  const txt = buildMonthSummaryText(monthKey, payload.entries, payload.settings, nowLima);
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast('Resumen copiado');
+  } catch {
+    downloadTextFile(`resumen-${monthKey}.txt`, txt, 'text/plain;charset=utf-8');
+    showToast('Resumen descargado');
+  }
+}
+
+function triggerOnboarding() {
+  openOnboardingModal(
+    document.body,
+    '',
+    async ({ userName, dailyPresenceMin, workDays, payrollMode, paySchedule, monthlyReset, token }) => {
+      if (userName) {
+        payload = {
+          ...payload,
+          settings: {
+            ...payload.settings,
+            userName,
+            dailyPresenceMin,
+            workDays,
+            payrollMode,
+            paySchedule,
+            monthlyReset,
+            updatedAt: new Date().toISOString()
+          }
+        };
+        savePayload(payload);
+      }
+
+      if (token) {
+        const nextCreds = { ...creds, token, gistId: '', etag: '', lastError: '' };
+        const outcome = await syncWithGist(payload, nextCreds, {
+          hasLocalDirty: Boolean(userName)
+        });
+        if (outcome.status === 'error') {
+          return { error: outcome.message };
+        }
+        if (outcome.status === 'synced') {
+          payload = outcome.payload;
+          creds = outcome.creds;
+          if (userName && !payload.settings.userName) {
+            payload.settings.userName = userName;
+          }
+          savePayload(payload);
+          saveSyncCreds(creds);
+          dirty = false;
+          setSyncDirty(false);
+          applyTheme(payload.settings.theme);
+        }
+        if (!payload.settings.userName) {
+          return { error: 'Ingresa tu nombre' };
+        }
+      } else if (creds.token.trim() && payload.settings.autoSync) {
+        scheduleAutoSync();
+      }
+
+      render();
+      showToast(`Hola, ${payload.settings.userName}`);
+      return {};
+    },
+    (raw) => handleImportJsonString(raw)
+  );
+}
+
 const NAV_ITEMS = [
   { id: 'today', label: 'Hoy', iconName: 'clock' },
   { id: 'balance', label: 'Balance', iconName: 'chart' },
@@ -257,7 +371,7 @@ const NAV_ITEMS = [
 ];
 
 function getSyncPillStatus() {
-  if (syncing) return { dotClass: 'syncing', text: 'Sync...' };
+  if (syncing) return { dotClass: 'syncing', text: 'Sync' };
   if (lastSyncError) return { dotClass: 'error', text: 'Error' };
   if (!creds.token.trim()) return { dotClass: '', text: 'Local' };
   if (dirty) return { dotClass: 'pending', text: 'Pendiente' };
@@ -296,7 +410,7 @@ function render() {
         <span class="brand-badge">${icon('clock', 16)}</span>
         <span>${brandLabel}</span>
       </div>
-      <button type="button" class="sync-pill" id="desk-sync-btn" aria-label="Sincronizar ahora">
+      <button type="button" class="sync-pill" id="desk-sync-btn" aria-label="Sincronizar">
         <span class="sync-dot ${syncInfo.dotClass}"></span>
         <span>${syncInfo.text}</span>
       </button>
@@ -323,8 +437,12 @@ function render() {
     </nav>
 
     <div class="stat-tile" style="margin-top:auto">
-      <span class="eyebrow">Planilla mes</span>
-      <span class="stat-tile-val" style="font-size:1.05rem">${monthProj.ordinaryHoursDecimal.toFixed(2)}h · ${monthProj.workedDaysDecimal.toFixed(2)}d</span>
+      <span class="eyebrow">${payload.settings.payrollMode === 'bank' ? 'Saldo mes' : 'Planilla'}</span>
+      <span class="stat-tile-val" style="font-size:1.05rem">${
+        payload.settings.payrollMode === 'bank'
+          ? formatMinToHHMM(monthProj.monthBalanceMin, true)
+          : `${monthProj.ordinaryHoursDecimal.toFixed(2)}h · ${monthProj.workedDaysDecimal.toFixed(2)}d`
+      }</span>
     </div>
   `;
 
@@ -337,7 +455,7 @@ function render() {
       <span class="brand-badge">${icon('clock', 16)}</span>
       <span>${brandLabel}</span>
     </div>
-    <button type="button" class="sync-pill" id="mob-sync-btn" aria-label="Sincronizar ahora">
+    <button type="button" class="sync-pill" id="mob-sync-btn" aria-label="Sincronizar">
       <span class="sync-dot ${syncInfo.dotClass}"></span>
       <span>${syncInfo.text}</span>
     </button>
@@ -373,6 +491,7 @@ function render() {
         render();
       },
       onEditDate: (d) => openDateSheet(d),
+      onCopySummary: (m) => void handleCopySummary(m),
       onExportCsv: (m) => {
         const csv = buildMonthCsv(m, payload.entries, payload.settings, nowLima);
         downloadTextFile(`registro-horas-${m}.csv`, csv, 'text/csv;charset=utf-8');
@@ -386,6 +505,7 @@ function render() {
       { syncing, dirty, lastError: lastSyncError },
       {
         onUpdateSettings: handleUpdateSettings,
+        onShareApp: () => void handleShareApp(),
         onSaveSyncCreds: (token, gistId) => {
           creds = {
             ...creds,
@@ -398,7 +518,7 @@ function render() {
         },
         onTriggerSyncNow: () => {
           if (!creds.token.trim()) {
-            showToast('Ingresa tu token de GitHub');
+            showToast('Ingresa tu token');
             return;
           }
           void runSync(true);
@@ -407,33 +527,30 @@ function render() {
           creds = { token: '', gistId: '', etag: '', lastSyncAt: '', lastError: '' };
           lastSyncError = '';
           saveSyncCreds(creds);
-          showToast('Gist desconectado');
+          showToast('Desconectado');
           render();
         },
         onExportJson: () => {
           downloadTextFile(
-            `registro-horas-backup-${nowLima.dateKey}.json`,
+            `registro-horas-${nowLima.dateKey}.json`,
             JSON.stringify(payload, null, 2),
             'application/json'
           );
-          showToast('Respaldo JSON descargado');
+          showToast('Exportado');
         },
         onImportJson: (raw) => {
-          try {
-            const parsed = sanitizePayload(JSON.parse(raw));
-            if (!parsed) {
-              showToast('Archivo JSON inválido');
-              return;
-            }
-            payload = parsed;
-            savePayload(payload);
-            applyTheme(payload.settings.theme);
-            scheduleAutoSync();
-            showToast('Respaldo importado');
-            render();
-          } catch {
-            showToast('Error al leer JSON');
-          }
+          handleImportJsonString(raw);
+        },
+        onResetProfile: () => {
+          clearLocalPayload();
+          payload = loadPayload();
+          creds = loadSyncCreds();
+          dirty = false;
+          lastSyncError = '';
+          activeTab = 'today';
+          applyTheme(payload.settings.theme);
+          render();
+          triggerOnboarding();
         }
       }
     );
@@ -471,7 +588,6 @@ function render() {
     if (!creds.token.trim()) {
       activeTab = 'settings';
       render();
-      showToast('Configura tu token de Gist');
       return;
     }
     void runSync(true);
@@ -501,7 +617,7 @@ window.setInterval(() => {
   if (heroSub) {
     const exitClock =
       todayEval.targetExitMin !== null ? formatMinToClock(todayEval.targetExitMin) : '--:--';
-    heroSub.textContent = `Salida meta ${exitClock} (${formatMinToHHMM(todayEval.workedMin)} transcurridas)`;
+    heroSub.textContent = `Meta ${exitClock} · ${formatMinToHHMM(todayEval.workedMin)}`;
   }
   if (progTxt) {
     progTxt.textContent = `${formatMinToHHMM(todayEval.workedMin)} · ${Math.round(todayEval.activeProgressPct)}%`;
@@ -543,50 +659,7 @@ applyTheme(payload.settings.theme);
 render();
 
 if (!payload.settings.userName) {
-  openOnboardingModal(document.body, '', async ({ userName, token }) => {
-    if (userName) {
-      payload = {
-        ...payload,
-        settings: {
-          ...payload.settings,
-          userName,
-          updatedAt: new Date().toISOString()
-        }
-      };
-      savePayload(payload);
-    }
-
-    if (token) {
-      const nextCreds = { ...creds, token, gistId: '', etag: '', lastError: '' };
-      const outcome = await syncWithGist(payload, nextCreds, {
-        hasLocalDirty: Boolean(userName)
-      });
-      if (outcome.status === 'error') {
-        return { error: outcome.message };
-      }
-      if (outcome.status === 'synced') {
-        payload = outcome.payload;
-        creds = outcome.creds;
-        if (userName && !payload.settings.userName) {
-          payload.settings.userName = userName;
-        }
-        savePayload(payload);
-        saveSyncCreds(creds);
-        dirty = false;
-        setSyncDirty(false);
-        applyTheme(payload.settings.theme);
-      }
-      if (!payload.settings.userName) {
-        return { error: 'Tu Gist no tiene nombre aún. Escribe tu nombre arriba.' };
-      }
-    } else if (creds.token.trim() && payload.settings.autoSync) {
-      scheduleAutoSync();
-    }
-
-    render();
-    showToast(`Hola, ${payload.settings.userName}`);
-    return {};
-  });
+  triggerOnboarding();
 } else if (payload.settings.autoSync && creds.token.trim()) {
   void runSync(false);
 }

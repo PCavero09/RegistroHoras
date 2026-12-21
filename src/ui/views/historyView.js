@@ -5,6 +5,7 @@ import {
   formatMonthLabel,
   formatShortDateEs,
   getMonthKey,
+  getWeekRangeMondayToSunday,
   shiftMonthKey
 } from '../../domain/timePeru.js';
 import { icon } from '../icons.js';
@@ -14,8 +15,8 @@ const STATUS_NAMES = {
   holiday: 'Feriado',
   compensated: 'Compensado',
   vacation: 'Vacaciones',
-  medical_leave: 'Desc. Médico',
-  weekend: 'Fin de sem.'
+  medical_leave: 'Desc. médico',
+  weekend: 'Descanso'
 };
 
 export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, actions) {
@@ -51,25 +52,29 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
       <button type="button" class="btn-chip" id="hist-next" aria-label="Mes siguiente">${icon('chevronRight', 16)}</button>
     </div>
     <h1 class="hero-value">${formatMinToHHMM(proj.workedMin)}</h1>
-    <p class="hero-sub">Horas registradas en el mes</p>
+    <p class="hero-sub">Total mes</p>
     <div class="pill-row">
-      <span class="pill">${proj.loggedWorkdays === 1 ? '1 día marcado' : `${proj.loggedWorkdays} días marcados`}</span>
-      <span class="pill ${proj.monthBalanceMin >= 0 ? 'green' : 'orange'}">${formatMinToHHMM(proj.monthBalanceMin, true)} saldo</span>
+      <span class="pill">${proj.loggedWorkdays === 1 ? '1 día' : `${proj.loggedWorkdays} días`}</span>
+      <span class="pill ${proj.monthBalanceMin >= 0 ? 'green' : 'orange'}">${formatMinToHHMM(proj.monthBalanceMin, true)}</span>
     </div>
-    <div class="btn-row" style="margin-top:4px">
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;margin-top:4px">
       <button type="button" class="btn-secondary" id="hist-add">
-        ${icon('plus', 16)}
-        <span>Agregar marca</span>
+        ${icon('plus', 15)}
+        <span>Agregar</span>
+      </button>
+      <button type="button" class="btn-secondary" id="hist-copy">
+        ${icon('check', 15)}
+        <span>Copiar</span>
       </button>
       <button type="button" class="btn-secondary" id="hist-csv">
-        ${icon('download', 16)}
-        <span>Exportar CSV</span>
+        ${icon('download', 15)}
+        <span>CSV</span>
       </button>
     </div>
   `;
   wrap.appendChild(hero);
 
-  if (proj.unloggedPastWorkdays.length > 0 && monthEntries.length > 0) {
+  if (proj.unloggedPastWorkdays.length > 0) {
     const firstMissing =
       proj.unloggedPastWorkdays[proj.unloggedPastWorkdays.length - 1] ?? proj.unloggedPastWorkdays[0];
     const gapCount = proj.unloggedPastWorkdays.length;
@@ -78,8 +83,8 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
     gapCard.innerHTML = `
       <div class="card-head" style="margin-bottom:0">
         <div>
-          <h2 class="section-title">${gapCount === 1 ? '1 día hábil sin marcar' : `${gapCount} días hábiles sin marcar`}</h2>
-          <p class="hero-sub" style="text-align:left">Completa para asegurar tus 240h / 30d</p>
+          <h2 class="section-title">${gapCount === 1 ? '1 día pendiente' : `${gapCount} días pendientes`}</h2>
+          <p class="hero-sub" style="text-align:left">Completa tus marcas</p>
         </div>
         <button type="button" class="btn-chip active" id="hist-fill-gap">Completar</button>
       </div>
@@ -96,8 +101,8 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
   filterRow.style.gap = '8px';
   const filters = [
     { id: 'all', label: 'Todos' },
-    { id: 'extra', label: 'Extras +' },
-    { id: 'deficit', label: 'Debes −' },
+    { id: 'extra', label: 'Extra +' },
+    { id: 'deficit', label: 'Déficit −' },
     { id: 'leave', label: 'Licencias' }
   ];
   filterRow.innerHTML = filters
@@ -115,11 +120,11 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
     const empty = document.createElement('section');
     empty.className = 'card hero-card';
     empty.innerHTML = `
-      <span class="eyebrow">Sin registros</span>
-      <p class="hero-sub">Marca tu entrada o agrega un día pasado para ver tu historial.</p>
+      <span class="eyebrow">Sin marcas</span>
+      <p class="hero-sub">No hay registros en este mes.</p>
       <button type="button" class="btn-secondary" id="hist-empty-add" style="width:auto;padding:0 18px">
         ${icon('plus', 16)}
-        <span>Agregar marca</span>
+        <span>Agregar</span>
       </button>
     `;
     empty
@@ -127,52 +132,75 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
       ?.addEventListener('click', () => actions.onEditDate(nowLima.dateKey));
     wrap.appendChild(empty);
   } else {
-    const list = document.createElement('div');
-    list.className = 'ios-list';
-    list.innerHTML = filtered
-      .map(({ entry, evalDay }) => {
-        const timeRange =
-          evalDay.checkInMin !== null && evalDay.checkOutMin !== null
-            ? `${formatMinToClock(evalDay.checkInMin)} → ${formatMinToClock(evalDay.checkOutMin)} · ${formatMinToHHMM(evalDay.workedMin)}`
-            : evalDay.isActiveShift
-              ? `Entrada ${formatMinToClock(evalDay.checkInMin ?? 0)} · En curso`
-              : STATUS_NAMES[evalDay.status];
+    // Agrupar registros por semana (Lunes a Domingo)
+    const weekGroups = [];
+    const groupMap = new Map();
+    for (const item of filtered) {
+      const range = getWeekRangeMondayToSunday(item.entry.date);
+      let grp = groupMap.get(range.start);
+      if (!grp) {
+        grp = { start: range.start, end: range.end, items: [], deltaSum: 0 };
+        groupMap.set(range.start, grp);
+        weekGroups.push(grp);
+      }
+      grp.items.push(item);
+      if (item.evalDay.isComplete) grp.deltaSum += item.evalDay.deltaMin;
+    }
 
-        const badgeClass = evalDay.isActiveShift
-          ? 'blue'
-          : evalDay.deltaMin > 0
-            ? 'green'
-            : evalDay.deltaMin < 0
-              ? 'orange'
-              : '';
+    for (const grp of weekGroups) {
+      const header = document.createElement('div');
+      header.className = 'group-header';
+      header.innerHTML = `
+        <span class="eyebrow">${formatShortDateEs(grp.start)} – ${formatShortDateEs(grp.end)}</span>
+        <span class="pill ${grp.deltaSum > 0 ? 'green' : grp.deltaSum < 0 ? 'orange' : ''}">${formatMinToHHMM(grp.deltaSum, true)}</span>
+      `;
+      wrap.appendChild(header);
 
-        const badgeText = evalDay.isActiveShift
-          ? 'Activo'
-          : evalDay.status === 'vacation' || evalDay.status === 'medical_leave'
-            ? STATUS_NAMES[evalDay.status]
-            : formatMinToHHMM(evalDay.deltaMin, true);
+      const list = document.createElement('div');
+      list.className = 'ios-list';
+      list.innerHTML = grp.items
+        .map(({ entry, evalDay }) => {
+          const timeRange =
+            evalDay.checkInMin !== null && evalDay.checkOutMin !== null
+              ? `${formatMinToClock(evalDay.checkInMin)} → ${formatMinToClock(evalDay.checkOutMin)} · ${formatMinToHHMM(evalDay.workedMin)}`
+              : evalDay.isActiveShift
+                ? `Entrada ${formatMinToClock(evalDay.checkInMin ?? 0)}`
+                : STATUS_NAMES[evalDay.status];
 
-        return `
-          <button type="button" class="ios-row" data-edit-date="${entry.date}">
-            <div class="ios-row-main">
-              <span class="ios-row-title">${formatShortDateEs(entry.date)}</span>
-              <span class="ios-row-sub">${timeRange}</span>
-            </div>
-            <div class="ios-row-end">
-              <span class="pill ${badgeClass}">${badgeText}</span>
-            </div>
-          </button>
-        `;
-      })
-      .join('');
+          const badgeClass = evalDay.isActiveShift
+            ? 'blue'
+            : evalDay.deltaMin > 0
+              ? 'green'
+              : evalDay.deltaMin < 0
+                ? 'orange'
+                : '';
 
-    list.querySelectorAll('[data-edit-date]').forEach((row) => {
-      row.addEventListener('click', () => {
-        const d = row.dataset.editDate;
-        if (d) actions.onEditDate(d);
+          const badgeText = evalDay.isActiveShift
+            ? 'En turno'
+            : evStatusLabel(evalDay);
+
+          return `
+            <button type="button" class="ios-row" data-edit-date="${entry.date}">
+              <div class="ios-row-main">
+                <span class="ios-row-title">${formatShortDateEs(entry.date)}</span>
+                <span class="ios-row-sub">${timeRange}</span>
+              </div>
+              <div class="ios-row-end">
+                <span class="pill ${badgeClass}">${badgeText}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+
+      list.querySelectorAll('[data-edit-date]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const d = row.dataset.editDate;
+          if (d) actions.onEditDate(d);
+        });
       });
-    });
-    wrap.appendChild(list);
+      wrap.appendChild(list);
+    }
   }
 
   hero.querySelector('#hist-prev')?.addEventListener('click', () =>
@@ -184,9 +212,19 @@ export function renderHistoryView(payload, selectedMonthKey, filter, nowLima, ac
   hero.querySelector('#hist-add')?.addEventListener('click', () =>
     actions.onEditDate(nowLima.dateKey)
   );
+  hero.querySelector('#hist-copy')?.addEventListener('click', () =>
+    actions.onCopySummary(selectedMonthKey)
+  );
   hero.querySelector('#hist-csv')?.addEventListener('click', () =>
     actions.onExportCsv(selectedMonthKey)
   );
 
   return wrap;
+}
+
+function evStatusLabel(evalDay) {
+  if (evalDay.status === 'vacation' || evalDay.status === 'medical_leave') {
+    return STATUS_NAMES[evalDay.status];
+  }
+  return formatMinToHHMM(evalDay.deltaMin, true);
 }

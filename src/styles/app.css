@@ -11,6 +11,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: clip;
   font-family: var(--font-sans);
   color: var(--text-primary);
   background-color: var(--bg-page);
@@ -227,6 +228,7 @@ select:focus-visible {
   backdrop-filter: saturate(180%) blur(22px);
   -webkit-backdrop-filter: saturate(180%) blur(22px);
   padding: 18px;
+  min-width: 0;
   transition: background-color var(--dur-theme) ease, border-color var(--dur-theme) ease;
 }
 
@@ -761,6 +763,7 @@ button.ios-row:active {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -777,6 +780,123 @@ button.ios-row:active {
   font-size: 0.77rem;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Tira semanal interactiva (Hoy) */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.week-day-pill {
+  min-height: 44px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.72rem;
+  font-weight: 620;
+  color: var(--text-secondary);
+  transition: transform var(--dur-press) var(--ease-press), background-color var(--dur-theme) ease;
+}
+
+.week-day-pill:active {
+  transform: scale(0.94);
+}
+
+.week-day-pill.today {
+  border-color: var(--text-primary);
+}
+
+.week-day-pill.ok {
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+  border-color: transparent;
+}
+
+.week-day-pill.warn {
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange);
+  border-color: transparent;
+}
+
+.week-day-pill.live {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+  border-color: transparent;
+}
+
+.week-day-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+/* Selector de días laborales (Ajustes) */
+.day-pills {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.day-pill-btn {
+  min-height: 40px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 0.78rem;
+  font-weight: 620;
+  color: var(--text-secondary);
+  transition: transform var(--dur-press) var(--ease-press), background-color var(--dur-theme) ease;
+}
+
+.day-pill-btn:active {
+  transform: scale(0.94);
+}
+
+.day-pill-btn.active {
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  border-color: transparent;
+}
+
+/* Agrupación semanal (Historial) */
+.group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 0;
+  gap: 8px;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 0.72rem;
+  color: var(--text-tertiary);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
 }
 
 .ios-row-end {

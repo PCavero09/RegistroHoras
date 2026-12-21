@@ -3,14 +3,18 @@ import { describe, it } from 'node:test';
 import {
   evaluateDay,
   evaluateMonthPayroll,
-  evaluateWeek
+  evaluateWeek,
+  getMonthChartAnchor
 } from '../src/domain/calculator.js';
 import { isPeruHoliday } from '../src/domain/peruHolidays.js';
 import { getPayrollDatesForMonth } from '../src/domain/timePeru.js';
 
 const DEFAULT_SETTINGS = {
+  userName: 'Paolo',
   dailyPresenceMin: 600, // 10:00 h directas (Salida - Entrada)
   workDays: [1, 2, 3, 4, 5],
+  payrollMode: 'peru_240',
+  paySchedule: 'q15_22_7',
   monthlyReset: true,
   theme: 'auto',
   autoSync: true,
@@ -39,12 +43,28 @@ function makeEntry(date, checkInMin, checkOutMin, overrides = {}) {
   };
 }
 
-describe('Motor de jornada 10h directas y planilla Perú 240h / 30d', () => {
-  it('calcula delta = 0 en turno exacto 08:20 -> 18:20 (10h directas sin refrigerio)', () => {
+describe('Motor multi-empresa (8h..10h) y planilla Perú 240h / 30d', () => {
+  it('calcula delta = 0 en turno exacto 08:20 -> 18:20 (10h directas)', () => {
     const entry = makeEntry('2026-12-21', 8 * 60 + 20, 18 * 60 + 20);
     const ev = evaluateDay('2026-12-21', entry, DEFAULT_SETTINGS, makeClock('2026-12-21'));
     assert.equal(ev.workedMin, 600);
     assert.equal(ev.deltaMin, 0);
+  });
+
+  it('soporta jornada de otra empresa: 8h diarias L-S con banco continuo', () => {
+    const otherCompany = {
+      ...DEFAULT_SETTINGS,
+      dailyPresenceMin: 480, // 8h
+      workDays: [1, 2, 3, 4, 5, 6], // L-S
+      payrollMode: 'bank',
+      monthlyReset: false
+    };
+    const entries = {
+      '2026-11-28': makeEntry('2026-11-28', 9 * 60, 18 * 60), // Sábado +1h
+      '2026-12-21': makeEntry('2026-12-21', 9 * 60, 18 * 60) // Lunes +1h
+    };
+    const proj = evaluateMonthPayroll('2026-12', entries, otherCompany, makeClock('2026-12-21'));
+    assert.equal(proj.monthBalanceMin, 120); // Arrastra +1h de Nov + +1h de Dic = +2h
   });
 
   it('acumula horas extras compensables (+01:15) y permite compensar otro día (-01:15)', () => {
@@ -83,6 +103,22 @@ describe('Motor de jornada 10h directas y planilla Perú 240h / 30d', () => {
     assert.equal(proj.vacationDays, 2);
     assert.equal(proj.ordinaryHoursDecimal, 222.08);
     assert.equal(proj.workedDaysDecimal, 27.76);
+  });
+
+  it('detecta días hábiles pendientes solo después de la primera marca del mes', () => {
+    const entries = {
+      '2026-12-16': makeEntry('2026-12-16', 8 * 60, 18 * 60),
+      '2026-12-21': makeEntry('2026-12-21', 8 * 60, 18 * 60)
+    };
+    // Días hábiles entre 16 y 21 Dic 2026: 17 (Jue), 18 (Vie) — no debe contar 1..15
+    const proj = evaluateMonthPayroll('2026-12', entries, DEFAULT_SETTINGS, makeClock('2026-12-21'));
+    assert.deepEqual(proj.unloggedPastWorkdays, ['2026-12-17', '2026-12-18']);
+  });
+
+  it('ancla gráficos de Balance al mes seleccionado cuando navegas a meses pasados', () => {
+    const now = makeClock('2026-12-21');
+    assert.equal(getMonthChartAnchor('2026-12', now), '2026-12-21');
+    assert.equal(getMonthChartAnchor('2026-11', now), '2026-11-30');
   });
 
   it('ajusta fechas de pago quincenales (22 y 7) al viernes previo cuando caen en fin de semana', () => {

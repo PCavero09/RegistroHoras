@@ -1,5 +1,11 @@
-import { evaluateDay } from '../domain/calculator.js';
-import { formatMinToClock, formatMinToHHMM, getMonthKey } from '../domain/timePeru.js';
+import { evaluateDay, evaluateMonthPayroll } from '../domain/calculator.js';
+import {
+  formatMinToClock,
+  formatMinToHHMM,
+  formatMonthLabel,
+  formatShortDateEs,
+  getMonthKey
+} from '../domain/timePeru.js';
 
 const STORAGE_KEY = 'registrohoras:v1';
 const THEME_KEY = 'registrohoras:theme';
@@ -11,6 +17,8 @@ export function createDefaultSettings() {
     userName: '',
     dailyPresenceMin: 600, // 10:00 h diarias
     workDays: [1, 2, 3, 4, 5],
+    payrollMode: 'peru_240', // 'peru_240' | 'bank'
+    paySchedule: 'q15_22_7', // 'q15_22_7' | 'monthly_end' | 'none'
     monthlyReset: true,
     theme: 'auto',
     autoSync: true,
@@ -79,6 +87,12 @@ export function sanitizePayload(raw) {
     ? s.workDays.filter((n) => typeof n === 'number' && n >= 0 && n <= 6)
     : defaults.workDays;
   const userName = typeof s.userName === 'string' ? s.userName.trim().slice(0, 32) : '';
+  const payrollMode =
+    s.payrollMode === 'peru_240' || s.payrollMode === 'bank' ? s.payrollMode : defaults.payrollMode;
+  const paySchedule =
+    s.paySchedule === 'q15_22_7' || s.paySchedule === 'monthly_end' || s.paySchedule === 'none'
+      ? s.paySchedule
+      : defaults.paySchedule;
 
   const settings = {
     userName,
@@ -87,7 +101,10 @@ export function sanitizePayload(raw) {
         ? Math.round(s.dailyPresenceMin)
         : defaults.dailyPresenceMin,
     workDays: workDays.length > 0 ? workDays : defaults.workDays,
-    monthlyReset: typeof s.monthlyReset === 'boolean' ? s.monthlyReset : true,
+    payrollMode,
+    paySchedule,
+    monthlyReset:
+      typeof s.monthlyReset === 'boolean' ? s.monthlyReset : payrollMode === 'peru_240',
     theme,
     autoSync: typeof s.autoSync === 'boolean' ? s.autoSync : true,
     updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : defaults.updatedAt
@@ -125,6 +142,16 @@ export function savePayload(payload) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     localStorage.setItem(THEME_KEY, payload.settings.theme);
+  } catch {
+    // noop
+  }
+}
+
+export function clearLocalPayload() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(CREDS_KEY);
+    localStorage.removeItem(DIRTY_KEY);
   } catch {
     // noop
   }
@@ -172,21 +199,21 @@ export function setSyncDirty(dirty) {
   }
 }
 
+const STATUS_LABELS = {
+  workday: 'Laboral',
+  holiday: 'Feriado',
+  compensated: 'Compensado',
+  vacation: 'Vacaciones',
+  medical_leave: 'Descanso Médico',
+  weekend: 'Fin de semana'
+};
+
 export function buildMonthCsv(monthKey, entries, settings, nowLima) {
   const rows = [['Fecha', 'Estado', 'Entrada', 'Salida', 'Trabajado', 'Balance'].join(',')];
 
   const monthEntries = Object.values(entries)
     .filter((e) => !e.deleted && getMonthKey(e.date) === monthKey)
     .sort((a, b) => a.date.localeCompare(b.date));
-
-  const statusLabels = {
-    workday: 'Laboral',
-    holiday: 'Feriado',
-    compensated: 'Compensado',
-    vacation: 'Vacaciones',
-    medical_leave: 'Descanso Médico',
-    weekend: 'Fin de semana'
-  };
 
   for (const entry of monthEntries) {
     const ev = evaluateDay(entry.date, entry, settings, nowLima);
@@ -195,7 +222,7 @@ export function buildMonthCsv(monthKey, entries, settings, nowLima) {
     rows.push(
       [
         entry.date,
-        statusLabels[ev.status],
+        STATUS_LABELS[ev.status],
         checkIn,
         checkOut,
         formatMinToHHMM(ev.workedMin),
@@ -205,4 +232,44 @@ export function buildMonthCsv(monthKey, entries, settings, nowLima) {
   }
 
   return rows.join('\n');
+}
+
+export function buildMonthSummaryText(monthKey, entries, settings, nowLima) {
+  const proj = evaluateMonthPayroll(monthKey, entries, settings, nowLima);
+  const title = settings.userName
+    ? `${formatMonthLabel(monthKey)} · ${settings.userName}`
+    : formatMonthLabel(monthKey);
+  const lines = [
+    title,
+    `Horas: ${formatMinToHHMM(proj.workedMin)} (${proj.loggedWorkdays} días)`,
+    `Saldo: ${formatMinToHHMM(proj.monthBalanceMin, true)}`
+  ];
+
+  if (settings.payrollMode === 'peru_240') {
+    lines.push(
+      `Planilla: ${proj.ordinaryHoursDecimal.toFixed(2)} H. Ord. · ${proj.workedDaysDecimal.toFixed(2)} D. Lab.`
+    );
+  }
+
+  const monthEntries = Object.values(entries)
+    .filter((e) => !e.deleted && getMonthKey(e.date) === monthKey)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (monthEntries.length > 0) {
+    lines.push('');
+    for (const entry of monthEntries) {
+      const ev = evaluateDay(entry.date, entry, settings, nowLima);
+      if (ev.checkInMin !== null && ev.checkOutMin !== null) {
+        lines.push(
+          `${formatShortDateEs(entry.date)}: ${formatMinToClock(ev.checkInMin)}–${formatMinToClock(
+            ev.checkOutMin
+          )} (${formatMinToHHMM(ev.deltaMin, true)})`
+        );
+      } else if (!ev.isActiveShift) {
+        lines.push(`${formatShortDateEs(entry.date)}: ${STATUS_LABELS[ev.status]}`);
+      }
+    }
+  }
+
+  return lines.join('\n');
 }

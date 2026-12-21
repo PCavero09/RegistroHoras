@@ -1,6 +1,7 @@
 import { getPeruHolidayName, isPeruHoliday } from './peruHolidays.js';
 import {
   addDays,
+  adjustToPreviousBusinessDay,
   formatDateKey,
   formatWeekdayShort,
   getDayOfWeek,
@@ -169,6 +170,15 @@ export function evaluateWeek(anchorDate, entries, settings, nowLima) {
   return evaluatePeriod('Semana actual', start, end, entries, settings, nowLima);
 }
 
+export function getMonthChartAnchor(monthKey, nowLima) {
+  const currentMonthKey = getMonthKey(nowLima.dateKey);
+  if (monthKey === currentMonthKey) return nowLima.dateKey;
+  const [yStr, mStr] = monthKey.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  return formatDateKey(year, month, getDaysInMonth(year, month));
+}
+
 export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
   const [yStr, mStr] = monthKey.split('-');
   const year = Number(yStr);
@@ -178,6 +188,16 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
   const monthEnd = formatDateKey(year, month, totalCalendarDays);
   const q1End = formatDateKey(year, month, 15);
   const q2Start = formatDateKey(year, month, 16);
+
+  let firstLoggedDateInMonth = null;
+  for (let d = 1; d <= totalCalendarDays; d++) {
+    const dk = formatDateKey(year, month, d);
+    const e = entries[dk];
+    if (e && !e.deleted) {
+      firstLoggedDateInMonth = dk;
+      break;
+    }
+  }
 
   let totalMonthWorkdays = 0;
   let loggedWorkdays = 0;
@@ -213,15 +233,20 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
         remainingWorkdays += 1;
       }
     } else if (defaultStatus === 'workday') {
-      if (dateKey < nowLima.dateKey) {
+      if (
+        firstLoggedDateInMonth !== null &&
+        dateKey > firstLoggedDateInMonth &&
+        dateKey < nowLima.dateKey
+      ) {
         unloggedPastWorkdays.push(dateKey);
-      } else {
+      } else if (dateKey >= nowLima.dateKey) {
         remainingWorkdays += 1;
       }
     }
   }
 
-  if (!settings.monthlyReset) {
+  const useContinuousBank = settings.payrollMode === 'bank' || !settings.monthlyReset;
+  if (useContinuousBank) {
     for (const [key, entry] of Object.entries(entries)) {
       if (!entry || entry.deleted) continue;
       if (getMonthKey(key) < monthKey) {
@@ -251,6 +276,7 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
   const q1 = evaluatePeriod('1ª Quincena', monthStart, q1End, entries, settings, nowLima);
   const q2 = evaluatePeriod('2ª Quincena', q2Start, monthEnd, entries, settings, nowLima);
   const { q1PayDate, q2PayDate } = getPayrollDatesForMonth(monthKey, isPeruHoliday);
+  const monthEndPayDate = adjustToPreviousBusinessDay(monthEnd, isPeruHoliday);
 
   return {
     monthKey,
@@ -272,7 +298,8 @@ export function evaluateMonthPayroll(monthKey, entries, settings, nowLima) {
     q1,
     q2,
     q1PayDate,
-    q2PayDate
+    q2PayDate,
+    monthEndPayDate
   };
 }
 
