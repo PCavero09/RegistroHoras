@@ -56,7 +56,7 @@ export function renderTodayView(payload, nowLima, actions) {
   if (todayEval.isActiveShift) {
     heroTitle = 'En turno';
     heroClass = 'active-shift';
-    heroSub = `Meta ${targetExitText ?? '--:--'} · ${formatMinToHHMM(todayEval.workedMin)}`;
+    heroSub = `Meta ${targetExitText ?? '--:--'} · ${formatMinToHHMM(todayEval.workedMin)} h`;
   } else if (todayEval.hasEntry && todayEval.isComplete) {
     if (todayEval.status === 'vacation') {
       heroTitle = 'Vacaciones';

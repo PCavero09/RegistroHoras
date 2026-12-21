@@ -56,13 +56,26 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.safe-top-shield {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 45;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg-page) 45%, transparent);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+}
+
 .app-shell {
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 1fr;
   max-width: 1220px;
   margin: 0 auto;
-  padding: 16px 16px calc(98px + env(safe-area-inset-bottom));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(114px + env(safe-area-inset-bottom, 0px));
   gap: 18px;
 }
 
@@ -974,7 +987,7 @@ button.ios-row:active {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0;
+  padding: env(safe-area-inset-top, 0px) 0 0;
   opacity: 0;
   animation: fadeIn 200ms var(--ease-spring) forwards;
 }

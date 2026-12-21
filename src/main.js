@@ -617,7 +617,7 @@ window.setInterval(() => {
   if (heroSub) {
     const exitClock =
       todayEval.targetExitMin !== null ? formatMinToClock(todayEval.targetExitMin) : '--:--';
-    heroSub.textContent = `Meta ${exitClock} · ${formatMinToHHMM(todayEval.workedMin)}`;
+    heroSub.textContent = `Meta ${exitClock} · ${formatMinToHHMM(todayEval.workedMin)} h`;
   }
   if (progTxt) {
     progTxt.textContent = `${formatMinToHHMM(todayEval.workedMin)} · ${Math.round(todayEval.activeProgressPct)}%`;
@@ -630,6 +630,39 @@ window.setInterval(() => {
     progFill.style.width = `${fillPct}%`;
   }
 }, 60000);
+
+let lastRenderedDateKey = getLimaNow().dateKey;
+let lastResumeCheckMs = Date.now();
+let swRegistration = null;
+let swReloading = false;
+
+function refreshOnResume() {
+  const nowMs = Date.now();
+  if (nowMs - lastResumeCheckMs < 3000) return;
+  lastResumeCheckMs = nowMs;
+
+  if (document.activeElement && document.activeElement.closest('.sheet-backdrop')) {
+    return;
+  }
+
+  const nowLima = getLimaNow();
+  const currentMonth = getMonthKey(nowLima.dateKey);
+  if (nowLima.dateKey !== lastRenderedDateKey) {
+    if (selectedMonthKey === getMonthKey(lastRenderedDateKey)) {
+      selectedMonthKey = currentMonth;
+    }
+    lastRenderedDateKey = nowLima.dateKey;
+  }
+  applyTheme(payload.settings.theme);
+  render();
+
+  if (swRegistration) {
+    swRegistration.update().catch(() => {});
+  }
+  if (payload.settings.autoSync && creds.token.trim()) {
+    void runSync(false);
+  }
+}
 
 if (window.matchMedia) {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -644,14 +677,34 @@ window.addEventListener('online', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && payload.settings.autoSync && creds.token.trim()) {
-    void runSync(false);
+  if (document.visibilityState === 'visible') {
+    refreshOnResume();
   }
 });
 
+window.addEventListener('pageshow', () => {
+  refreshOnResume();
+});
+
+window.addEventListener('focus', () => {
+  refreshOnResume();
+});
+
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloading) return;
+    swReloading = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        swRegistration = reg;
+        reg.update().catch(() => {});
+      })
+      .catch(() => {});
   });
 }
 

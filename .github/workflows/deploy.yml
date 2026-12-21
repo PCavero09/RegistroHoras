@@ -35,7 +35,7 @@ jobs:
       - name: Stage static bundle
         run: |
           mkdir -p dist
-          cp index.html icon.svg manifest.webmanifest sw.js dist/
+          cp index.html icon.svg apple-touch-icon.png manifest.webmanifest sw.js dist/
           cp -r src dist/
 
       - name: Setup Pages

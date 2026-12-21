@@ -3,12 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Control de horario de oficina en Perú (10h/día, compensaciones y proyección mensual 240h / 30 días)." />
+    <meta name="description" content="Control diario de jornada y horas extras." />
     <meta name="theme-color" content="#f3f3f7" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>RegistroHoras · 240h / 30d</title>
+    <meta name="apple-mobile-web-app-title" content="RegistroHoras" />
+    <title>RegistroHoras</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <script>
       (function () {
@@ -23,10 +26,11 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="./src/styles/app.css" />
+    <link rel="stylesheet" href="./src/styles/app.css?v=2" />
   </head>
   <body>
+    <div class="safe-top-shield" aria-hidden="true"></div>
     <div id="app"></div>
-    <script type="module" src="./src/main.js"></script>
+    <script type="module" src="./src/main.js?v=2"></script>
   </body>
 </html>

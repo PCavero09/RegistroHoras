@@ -1,7 +1,7 @@
 {
-  "name": "RegistroHoras · Control 240h",
+  "name": "RegistroHoras",
   "short_name": "RegistroHoras",
-  "description": "Control de horario laboral en Perú (10h/día, compensaciones y meta 240h / 30 días).",
+  "description": "Control diario de jornada y horas extras.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -9,6 +9,12 @@
   "theme_color": "#111113",
   "lang": "es-PE",
   "icons": [
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "./icon.svg",
       "sizes": "any",
